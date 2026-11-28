@@ -94,6 +94,7 @@ function stopOfStation(source, key) {
     stops = new Map();
     for (const idx of source.stopFamily.searchable) {
       const stationNumber = stationKey(source.stops.id[idx]);
+      stops.set(source.stops.id[idx], idx);
       if (stationNumber !== null && !stops.has(stationNumber))
         stops.set(stationNumber, idx);
     }
@@ -131,7 +132,7 @@ async function searchStops(query) {
         language: stationLanguage,
       });
       for (const station of stations) {
-        const idx = stopOfStation(source, stationKey(station.id));
+        const idx = stopOfStation(source, stationKey(station.id) ?? station.id);
         if (idx !== undefined) add(source, idx, station.name);
       }
     } catch (error) {
@@ -280,6 +281,13 @@ const canceledTag = (canceled) =>
 
 function renderLeg(source, leg) {
   const stopName = (stop) => source.stops.name[stop] || source.stops.id[stop];
+  const stationIri = (stop) => {
+    while (source.stops.parentIdx[stop] !== -1)
+      stop = source.stops.parentIdx[stop];
+    return source.stops.id[stop];
+  };
+  const boardStation = stationIri(leg.boardStop);
+  const alightStation = stationIri(leg.alightStop);
   const vehicle = leg.vehicle ?? { id: "", name: leg.routeName };
 
   const div = document.createElement("div");
@@ -299,10 +307,10 @@ function renderLeg(source, leg) {
   // Stations open their liveboard, the train opens its run on this day.
   const [boardCell, alightCell] = div.querySelectorAll(".stop");
   boardCell.replaceChildren(
-    trains.stationButton(stationRefOf(leg.boardStopIri, stopName(leg.boardStop))),
+    trains.stationButton(stationRefOf(boardStation, stopName(leg.boardStop))),
   );
   alightCell.replaceChildren(
-    trains.stationButton(stationRefOf(leg.alightStopIri, stopName(leg.alightStop))),
+    trains.stationButton(stationRefOf(alightStation, stopName(leg.alightStop))),
   );
   const host = div.querySelector(".trip-host");
   const slot = div.querySelector(".trip-vehicle");
@@ -310,8 +318,8 @@ function renderLeg(source, leg) {
     slot.replaceWith(
       trains.vehicleButton({
         vehicle,
-        date: serviceDayInstant(leg.serviceDate) ?? new Date(leg.boardTime * 1000),
-        highlight: { from: leg.boardStopIri, to: leg.alightStopIri },
+        date: serviceDayInstant(leg.serviceDate, source.manifest.timeZone) ?? new Date(leg.boardTime * 1000),
+        highlight: { from: boardStation, to: alightStation },
         key: `leg|${vehicle.id}|${leg.serviceDate}|${leg.boardStopIri}`,
         panelHost: host,
       }),

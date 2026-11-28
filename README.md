@@ -153,7 +153,22 @@ all see the same network:
   one are returned flagged `canceled: true` (see below). Liveboards and `vehicle`
   list canceled trains with `canceled: true`.
 - **Skipped stops** cannot be boarded or left, but the train still rides through.
-- **Platforms** come from the feed's stop ids (`8892601_1` is platform 1).
+- **Platforms** come from conventional station/platform stop ids
+  (`HKI_1` or `8892601_1` is platform 1); otherwise they remain unknown.
+
+No country-specific adapter is needed. `tripTemplate` maps a feed's `trip_id`
+to a timetable trip IRI; `stopTemplate` does the same for `stop_id`. Both are
+optional: without them, exact IRIs and unambiguous, percent-decoded final path
+or fragment components are matched. Leading zeros and publisher namespaces
+are preserved. Supply a template when local identifiers are ambiguous or the
+IRIs use a different naming scheme.
+
+Stop updates match `stop_sequence` when provided, including updates without a
+`stop_id`, changed platforms and repeated visits to one station. Without a
+sequence, stops match through their IRIs and published parent hierarchy.
+Sequence-based delays carry through omitted or skipped stops; `NO_DATA` stops
+that propagation. Trip updates must include `start_date` to distinguish daily
+runs of the same trip.
 
 The scheduled pages stay untouched in the cache; the overlay is applied to a copy,
 so a feed update costs one small download and no page reloads.
@@ -283,7 +298,7 @@ for (const { departure, arrival, transfers, legs } of connections)
 | `stations({ language, query, limit, fuzzy })` | `GET /stations/`         | `Station[]`: `id`, `uri`, `name` (in `language`: `nl`, `fr`, `en`, `de`; default `en`), `standardName`, `latitude`, `longitude`. With `query`, a search instead of the full list (see below). |
 | `liveboard({ station, time, type })`        | `GET /liveboard/`          | `{ station, type, entries }` for the hour from `time`. `type` is `departure` (default) or `arrival`. Entries have `time`, `vehicle`, `platform` and `destination` or `origin`. |
 | `connections({ from, to, time, limit })`    | `GET /connections/`        | `Connection[]` (default 6, at most 12), continuing past the search window until it has them: `departure`, `arrival`, `duration` (s), `transfers` and `legs`.                  |
-| `vehicle({ id, date })`                     | `GET /vehicle/`            | `{ vehicle, stops }` for a train such as `BE.NMBS.IC508` or `IC508`, on the Belgian day of `date`. Stops have `arrival` and `departure`.                                       |
+| `vehicle({ id, date })`                     | `GET /vehicle/`            | `{ vehicle, stops }` for a train such as `BE.NMBS.IC508` or `IC508`, on the source's local day of `date`. Stops have `arrival` and `departure`.                                       |
 | `composition({ vehicle })`                  | `GET /composition/`        | **Not supported yet:** rejects with a `NotSupportedError`. The data comes from a source the planner does not read.                                                            |
 | `disturbances()`                            | `GET /disturbances/`       | **Not supported yet**, same reason (service alerts).                                                                                                                          |
 | `occupancyFeedback({ ... })`                | `POST /feedback/occupancy` | **Not supported yet:** the planner does not send reports anywhere.                                                                                                            |
@@ -296,6 +311,13 @@ name in any language, or a `Station` returned by an earlier call. A connection l
 A connection has scheduled `departure` and `arrival` with `departureDelay` and
 `arrivalDelay` beside them. `connections` also takes
 `maxWalkMeters` (default 0: no walking between stations).
+
+These calls also work with other LC timetables. Stations and their platforms
+are grouped by the published stop hierarchy. Station `id`/`uri` values retain
+the publisher's station IRIs, and vehicle `id`/`uri` values retain trip IRIs;
+both can be passed back to the corresponding calls. Unique local identifiers
+and station names are accepted too. `vehicle({ date })` uses the manifest's
+timezone. The Belgian source keeps its existing `BE.NMBS.…` aliases.
 
 Delays, cancellations and platforms come from the real-time feed (see
 [Real-time updates](#real-time-updates)); without one, `delay` is 0, `canceled` is

@@ -1,8 +1,8 @@
 // Real-time overlay for scheduled connection pages.
 //
 // The manifest may advertise GTFS Realtime feeds (`realtime`, each a
-// `GtfsRealtimeFeed` with a `tripTemplate` that turns a feed `trip_id` into the
-// trip IRI used by the trips table). `buildRealtime` matches a decoded feed to
+// `GtfsRealtimeFeed` with optional templates mapping GTFS ids to publisher
+// IRIs). `buildRealtime` matches a decoded feed to
 // the timetable's trips and stops; `applyRealtime` then rewrites a page of
 // scheduled connections *as it is read*, so the planner, the liveboard and the
 // vehicle calls all see the same adjusted network:
@@ -22,6 +22,12 @@
 
 import uriTemplates from "uri-templates";
 import { resourceUrl } from "./lc-timetable.mjs";
+import {
+  belgianStationKey,
+  identifierIndex,
+  localIdentifier,
+  stopRoots,
+} from "./transit-identifiers.mjs";
 
 /** Bits of the `flags` column of an overlaid batch. */
 export const TRIP_CANCELED = 1;
@@ -35,7 +41,7 @@ const MARGIN_SLACK_SECONDS = 600;
 
 const tripKey = (trip, serviceDate) => trip * 1e9 + serviceDate;
 
-/** The `GtfsRealtimeFeed` entries of a manifest, as `{ url, tripTemplate }`. */
+/** The `GtfsRealtimeFeed` entries and their optional identifier templates. */
 export function realtimeFeeds(manifest, manifestUrl) {
   const entries = manifest.realtime
     ? Array.isArray(manifest.realtime)
@@ -49,16 +55,15 @@ export function realtimeFeeds(manifest, manifestUrl) {
     .map((entry) => ({
       url: resourceUrl(entry, manifestUrl),
       tripTemplate: entry.tripTemplate,
+      ...(entry.stopTemplate ? { stopTemplate: entry.stopTemplate } : {}),
     }));
 }
 
 const tripIndexes = new WeakMap();
 function tripIndexOf(source) {
   if (!tripIndexes.has(source)) {
-    const index = new Map();
     const iris = source.tables.trips.getChild("iri");
-    for (let i = 0; i < iris.length; i += 1) index.set(iris.get(i), i);
-    tripIndexes.set(source, index);
+    tripIndexes.set(source, identifierIndex(Array.from(iris)));
   }
   return tripIndexes.get(source);
 }
@@ -66,19 +71,45 @@ function tripIndexOf(source) {
 const stopIndexes = new WeakMap();
 function stopIndexOf(source) {
   if (!stopIndexes.has(source)) {
-    const index = new Map();
+    const iris = source.stops.iri;
+    const index = identifierIndex(iris);
+    index.roots = stopRoots(source.stops.parentIdx, iris.length);
+    index.belgian = new Map();
     // Stations first, so a platform-level stop never shadows its station.
     for (const wantRoot of [true, false])
       source.stops.iri.forEach((iri, stopIdx) => {
         if ((source.stops.parentIdx[stopIdx] === -1) !== wantRoot) return;
-        const match = /(?:\/stations\/NMBS\/|\/stops\/S?)0*(\d+)(?:_[^/]*)?$/u.exec(
-          iri,
-        );
-        if (match && !index.has(match[1])) index.set(match[1], stopIdx);
+        const key = belgianStationKey(iri);
+        if (key !== null && !index.belgian.has(key))
+          index.belgian.set(key, stopIdx);
       });
     stopIndexes.set(source, index);
   }
   return stopIndexes.get(source);
+}
+
+function resolveIdentifier(index, id, template, variable, base) {
+  if (id === undefined) return undefined;
+  return template
+    ? index.exact.get(new URL(template.fill({ [variable]: id }), base).href)
+    : index.resolve(id);
+}
+
+// LC currently has no platform-code column. Retain the conventional suffix
+// when it is attached to a known station id; arbitrary stop ids stay opaque.
+function platformSuffix(parentId, stopId) {
+  return stopId?.startsWith(`${parentId}_`)
+    ? stopId.slice(parentId.length + 1)
+    : undefined;
+}
+
+function platformAt(stop, stopIdx, realtime) {
+  if (stop?.platform !== undefined || stop?.stopId === undefined)
+    return stop?.platform;
+  return platformSuffix(
+    realtime.rootIds?.[stopIdx],
+    localIdentifier(stop.stopId),
+  );
 }
 
 /**
@@ -103,12 +134,18 @@ export function buildRealtime(source, feeds) {
   for (const { feed, decoded } of feeds) {
     timestamp = Math.max(timestamp, decoded.timestamp ?? 0);
     const template = feed.tripTemplate ? uriTemplates(feed.tripTemplate) : null;
+    const stopTemplate = feed.stopTemplate
+      ? uriTemplates(feed.stopTemplate) : null;
     for (const update of decoded.updates) {
       stats.updates += 1;
       const canceled =
         update.relationship === "canceled" || update.relationship === "deleted";
-      const tripIdx = tripIndex.get(
-        template ? template.fill({ trip_id: update.tripId }) : update.tripId,
+      const tripIdx = resolveIdentifier(
+        tripIndex,
+        update.tripId,
+        template,
+        "trip_id",
+        source.manifestUrl,
       );
       if (
         tripIdx === undefined ||
@@ -119,19 +156,45 @@ export function buildRealtime(source, feeds) {
         continue;
       }
       const stops = new Map();
+      const sequences = new Map();
       const timeline = [];
       let late = false;
+      maxDelay = Math.max(maxDelay, update.delay ?? 0);
       for (const stop of update.stops) {
-        const id = /^0*(\d+)(?:_(.+))?$/u.exec(stop.stopId ?? "");
-        const stopIdx = id ? stopIndex.get(id[1]) : undefined;
-        if (stopIdx === undefined || stops.has(stopIdx)) continue;
+        let stopIdx = resolveIdentifier(
+          stopIndex,
+          stop.stopId,
+          stopTemplate,
+          "stop_id",
+          source.manifestUrl,
+        );
+        const legacy = /^(\d+)(?:_(.+))?$/u.exec(stop.stopId ?? "");
+        // Compatibility with old iRail manifests that name only stations,
+        // while the feed names their (possibly newly assigned) platforms.
+        if (stopIdx === undefined && !stopTemplate && legacy)
+          stopIdx = stopIndex.belgian.get(String(Number(legacy[1])));
+        const root = stopIndex.roots[stopIdx];
+        const sequence = stop.stopSequence;
+        if (sequence === undefined && stopIdx === undefined) continue;
         const skipped = stop.relationship === "skipped";
-        stops.set(stopIdx, {
+        const legacyPlatform = legacy &&
+          stopIndex.belgian.has(String(Number(legacy[1])))
+          ? legacy[2] : undefined;
+        const status = {
           arrival: stop.arrival,
           departure: stop.departure,
           skipped,
-          platform: id[2],
-        });
+          noData: stop.relationship === "no-data",
+          stopId: stop.stopId,
+          platform: stopIdx === undefined ? undefined : platformSuffix(
+            localIdentifier(source.stops.iri[root]),
+            localIdentifier(source.stops.iri[stopIdx]),
+          ) ?? legacyPlatform,
+        };
+        // A sequence distinguishes repeated visits to the same station and
+        // still matches when the real-time platform differs from the schedule.
+        if (sequence !== undefined) sequences.set(sequence, status);
+        else if (!stops.has(root)) stops.set(root, status);
         if (skipped) continue;
         for (const event of [stop.arrival, stop.departure]) {
           if (event?.delay === undefined) continue;
@@ -150,16 +213,21 @@ export function buildRealtime(source, feeds) {
       trips.set(tripKey(tripIdx, update.startDate), {
         canceled,
         stops,
+        sequences,
+        sequenceTimeline: [...sequences].sort((a, b) => a[0] - b[0]),
         timeline,
         tripDelay: update.delay,
         // Delays as applied to the connections, by stop: filled while pages are
         // overlaid, read back to annotate planned legs.
         resolved: new Map(),
+        resolvedSequences: new Map(),
       });
       stats.matched += 1;
       if (canceled) stats.canceled += 1;
       else if (late || (update.delay ?? 0) > 0) stats.delayed += 1;
-      if (!canceled && [...stops.values()].some((stop) => stop.skipped))
+      if (!canceled && [...stops.values(), ...sequences.values()].some(
+        (stop) => stop.skipped,
+      ))
         stats.skipping += 1;
     }
   }
@@ -167,6 +235,10 @@ export function buildRealtime(source, feeds) {
     timestamp,
     trips,
     stats,
+    roots: stopIndex.roots,
+    rootIds: Array.from(stopIndex.roots, (root) =>
+      localIdentifier(source.stops.iri[root]),
+    ),
     margin: Math.min(
       MAX_MARGIN_SECONDS,
       Math.ceil(Math.max(maxDelay, 0) / 60) * 60 + MARGIN_SLACK_SECONDS,
@@ -182,7 +254,16 @@ const eventDelay = (event, scheduled) =>
       ? event.time - scheduled
       : event.delay;
 
-function carriedDelay(trip, scheduled) {
+function carriedDelay(trip, scheduled, sequence) {
+  if (sequence !== undefined && trip.sequenceTimeline?.length) {
+    for (let i = trip.sequenceTimeline.length - 1; i >= 0; i -= 1) {
+      const [at, stop] = trip.sequenceTimeline[i];
+      if (at > sequence || stop.skipped) continue;
+      if (stop.noData) return 0;
+      const delay = stop.departure?.delay ?? stop.arrival?.delay;
+      if (delay !== undefined) return delay;
+    }
+  }
   const { timeline } = trip;
   if (!timeline.length) return trip.tripDelay ?? 0;
   for (let i = timeline.length - 1; i >= 0; i -= 1)
@@ -190,8 +271,15 @@ function carriedDelay(trip, scheduled) {
   return 0; // before the first update: that part of the trip is already over
 }
 
-function delayAt(trip, stopIdx, kind, scheduled) {
-  const stop = trip.stops.get(stopIdx);
+function stopAt(trip, stopIdx, sequence, roots) {
+  return (
+    trip.sequences?.get(sequence) ??
+    trip.stops.get(stopIdx) ?? trip.stops.get(roots?.[stopIdx])
+  );
+}
+
+function delayAt(trip, stop, kind, scheduled, sequence) {
+  if (stop?.noData) return 0;
   let delay;
   if (stop && !stop.skipped) {
     const own = kind === "dep" ? stop.departure : stop.arrival;
@@ -199,7 +287,7 @@ function delayAt(trip, stopIdx, kind, scheduled) {
     // A stop with only one of the two events applies it to both.
     delay = eventDelay(own, scheduled) ?? other?.delay;
   }
-  return delay ?? carriedDelay(trip, scheduled);
+  return delay ?? carriedDelay(trip, scheduled, sequence);
 }
 
 const SKIPPED_COLUMNS = new Set(["epoch", "length", "source"]);
@@ -258,19 +346,33 @@ export function applyRealtime(batch, realtime, { keepCanceled = false } = {}) {
     }
     const from = batch.dS[row];
     const to = batch.aS[row];
+    const fromSequence = batch.stopSequence?.[row];
+    const toSequence = batch.arrivalStopSequence?.[row];
+    const first = stopAt(trip, from, fromSequence, realtime.roots);
+    const last = stopAt(trip, to, toSequence, realtime.roots);
+    const firstPlatform = platformAt(first, from, realtime);
+    const lastPlatform = platformAt(last, to, realtime);
     const departure = Math.max(
       0,
-      delayAt(trip, from, "dep", epoch + batch.dep[row]),
+      delayAt(trip, first, "dep", epoch + batch.dep[row], fromSequence),
     );
     dep[row] = batch.dep[row] + departure;
-    const arrival = delayAt(trip, to, "arr", epoch + batch.arr[row]);
+    const arrival = delayAt(trip, last, "arr", epoch + batch.arr[row], toSequence);
     arr[row] = Math.max(dep[row], batch.arr[row] + arrival);
     depDelay[row] = dep[row] - batch.dep[row];
     arrDelay[row] = arr[row] - batch.arr[row];
     trip.resolved.set(from * 2, depDelay[row]);
     trip.resolved.set(to * 2 + 1, arrDelay[row]);
-    const first = trip.stops.get(from);
-    const last = trip.stops.get(to);
+    for (const [sequence, kind, delay, stop, platform] of [
+      [fromSequence, 0, depDelay[row], first, firstPlatform],
+      [toSequence, 1, arrDelay[row], last, lastPlatform],
+    ])
+      if (sequence !== undefined)
+        trip.resolvedSequences?.set(sequence * 2 + kind, {
+          delay,
+          platform: platform ?? null,
+          canceled: Boolean(stop?.skipped),
+        });
     // Skipped stops are closed to passengers, unless the caller keeps
     // disrupted service in view: then the flags say it and nothing is closed.
     if (first?.skipped) {
@@ -281,8 +383,8 @@ export function applyRealtime(batch, realtime, { keepCanceled = false } = {}) {
       flags[row] |= ARRIVAL_SKIPPED;
       if (!keepCanceled) dropOff[row] = 1;
     }
-    depPlatform[row] = first?.platform;
-    arrPlatform[row] = last?.platform;
+    depPlatform[row] = firstPlatform;
+    arrPlatform[row] = lastPlatform;
   }
 
   const rows = [];
@@ -323,10 +425,14 @@ export function applyRealtimeToBatches(batches, realtime, options) {
  * trip. `kind` is `"dep"` or `"arr"`. Only meaningful for stops of connections
  * already read through `applyRealtime`.
  */
-export function stopStatus(realtime, trip, serviceDate, stopIdx, kind) {
+export function stopStatus(realtime, trip, serviceDate, stopIdx, kind, sequence) {
   const entry = realtime?.trips.get(tripKey(trip, serviceDate));
   if (!entry) return null;
-  const stop = entry.stops.get(stopIdx);
+  const resolved = entry.resolvedSequences?.get(
+    sequence * 2 + (kind === "arr" ? 1 : 0),
+  );
+  if (resolved) return { ...resolved, canceled: entry.canceled || resolved.canceled };
+  const stop = stopAt(entry, stopIdx, sequence, realtime.roots);
   return {
     delay: entry.resolved.get(stopIdx * 2 + (kind === "arr" ? 1 : 0)) ?? 0,
     platform: stop?.platform ?? null,

@@ -263,8 +263,8 @@ export function createPlanner(
   }
 
   /** The overlay's view of one stop of a trip: `{ delay, platform, canceled }` or null. */
-  function realtimeStop(source, trip, serviceDate, stopIdx, kind) {
-    return stopStatus(realtime.get(source.id), trip, serviceDate, stopIdx, kind);
+  function realtimeStop(source, trip, serviceDate, stopIdx, kind, sequence) {
+    return stopStatus(realtime.get(source.id), trip, serviceDate, stopIdx, kind, sequence);
   }
 
   function ensureNetwork(sources, maxWalkMeters) {
@@ -640,6 +640,7 @@ export function createPlanner(
             ids: source.stops.iri,
             names: source.stops.name,
             searchable: source.stopFamily.searchable,
+            parentIdx: source.stops.parentIdx,
             lat: source.stops.lat,
             lon: source.stops.lon,
           });

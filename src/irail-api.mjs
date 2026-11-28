@@ -15,6 +15,7 @@ import {
 import { serviceDateOf, zonedToEpoch, zonedParts } from "./irail-time.mjs";
 import { IrailApiError, NotSupportedError } from "./irail-errors.mjs";
 import { timeAt } from "./planner-data.mjs";
+import { belgianStationKey, identifierIndex } from "./transit-identifiers.mjs";
 import {
   ARRIVAL_SKIPPED,
   DEPARTURE_SKIPPED,
@@ -42,6 +43,8 @@ function tripTables(source) {
       headsign: Array.from(trips.getChild("headsign")),
       routeShort: Array.from(routes.getChild("shortName")),
       routeLong: Array.from(routes.getChild("longName")),
+      iris: Array.from(trips.getChild("iri")),
+      belgian: source.stops.iri.every((iri) => belgianStationKey(iri) !== null),
       byVehicle: undefined,
     };
     tripTablesBySource.set(source, tables);
@@ -49,12 +52,24 @@ function tripTables(source) {
   return tables;
 }
 
-/** `{ id: "IC508", type: "IC", number: "508", headsign }` for a trip. */
+/** Publisher trip identity and label, with the legacy iRail vehicle aliases. */
 export function vehicleOf(source, tripIdx) {
   const tables = tripTables(source);
   const route = tables.routeIdx[tripIdx];
   const type = tables.routeShort[route] || tables.routeLong[route] || "";
   const number = tables.shortName[tripIdx] || "";
+  if (!tables.belgian) {
+    const name = number || type || tables.iris[tripIdx];
+    const parts = /^([^\d]*?)\s*(\d+)$/u.exec(name);
+    return {
+      id: tables.iris[tripIdx],
+      uri: tables.iris[tripIdx],
+      name,
+      type: parts?.[1]?.trim() || type,
+      number: parts?.[2] || "",
+      headsign: tables.headsign[tripIdx] || "",
+    };
+  }
   return {
     id: `${type}${number}`,
     type,
@@ -67,24 +82,28 @@ function tripsOfVehicle(source, vehicleId) {
   const tables = tripTables(source);
   if (!tables.byVehicle) {
     tables.byVehicle = new Map();
+    tables.identifiers = identifierIndex(tables.iris);
     for (let trip = 0; trip < tables.shortName.length; trip += 1) {
-      const id = vehicleOf(source, trip).id;
-      if (!tables.byVehicle.has(id)) tables.byVehicle.set(id, []);
-      tables.byVehicle.get(id).push(trip);
+      const vehicle = vehicleOf(source, trip);
+      for (const id of new Set([vehicle.id, vehicle.name].filter(Boolean))) {
+        if (!tables.byVehicle.has(id)) tables.byVehicle.set(id, []);
+        tables.byVehicle.get(id).push(trip);
+      }
     }
   }
+  const trip = tables.identifiers.resolve(vehicleId);
+  if (trip !== undefined) return [trip];
   return tables.byVehicle.get(vehicleId) ?? [];
 }
 
 /** The public shape of a vehicle (a train, or a bus replacing one). */
 export const vehicleView = (vehicle) => ({
-  id: VEHICLE_PREFIX + vehicle.id,
-  uri: `http://irail.be/vehicle/${vehicle.id}`,
+  id: vehicle.uri ? vehicle.id : VEHICLE_PREFIX + vehicle.id,
+  uri: vehicle.uri ?? `http://irail.be/vehicle/${vehicle.id}`,
   type: vehicle.type,
   number: vehicle.number,
-  name: vehicle.type
-    ? `${vehicle.type} ${vehicle.number}`.trim()
-    : vehicle.id,
+  name: vehicle.name ??
+    (vehicle.type ? `${vehicle.type} ${vehicle.number}`.trim() : vehicle.id),
 });
 
 // -------------------------------------------------------------- input / views
@@ -342,10 +361,10 @@ async function vehicle(core, sources, payload, now) {
   const id = raw.startsWith(VEHICLE_PREFIX)
     ? raw.slice(VEHICLE_PREFIX.length)
     : raw.replace(/^http:\/\/irail\.be\/vehicle\//u, "");
-  // The service day is the Belgian calendar day of `date`.
-  const day = zonedParts(instantOf(payload.date, now, "date"));
-  const dayStart = zonedToEpoch({ ...day, hour: 0, minute: 0 });
-  const serviceDate = serviceDateOf(dayStart);
+  const timeZone = context.source.manifest.timeZone;
+  const day = zonedParts(instantOf(payload.date, now, "date"), timeZone);
+  const dayStart = zonedToEpoch({ ...day, hour: 0, minute: 0 }, timeZone);
+  const serviceDate = serviceDateOf(dayStart, timeZone);
   const candidates = new Set(tripsOfVehicle(context.source, id));
   const trips = new Map();
   if (candidates.size)

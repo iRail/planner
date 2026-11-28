@@ -34,7 +34,7 @@ const stopUpdate = (stop) => [
   ...(stop.stopSequence === undefined ? [] : number(1, stop.stopSequence)),
   ...(stop.arrival ? bytes(2, event(stop.arrival)) : []),
   ...(stop.departure ? bytes(3, event(stop.departure)) : []),
-  ...text(4, stop.stopId),
+  ...(stop.stopId === undefined ? [] : text(4, stop.stopId)),
   ...(stop.relationship ? number(5, STOP[stop.relationship]) : []),
 ];
 

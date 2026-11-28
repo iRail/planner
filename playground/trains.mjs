@@ -41,13 +41,12 @@ function timeHtml(date, delay) {
 }
 
 /**
- * What to ask the planner for a stop of a journey: the iRail station (the
- * stop's platform resolves to its station) or, for stops that are not NMBS
- * stations, the stop's name.
+ * A published stop IRI resolves through the source's station hierarchy.
+ * Preserve the old iRail station aliases for Belgian stops.
  */
 export function stationRefOf(stopIri, name) {
   const key = stationKey(stopIri);
-  return { id: key ? `BE.NMBS.${key.padStart(9, "0")}` : name, name };
+  return { id: key ? `BE.NMBS.${key.padStart(9, "0")}` : stopIri, name };
 }
 
 export { serviceDayInstant } from "./service-day.mjs";

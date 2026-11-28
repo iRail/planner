@@ -29,10 +29,11 @@ export class ProfileStore {
       "serviceDate",
       "stopSequence",
       "lastStopSequence",
+      "arrivalStopSequence",
     ]) {
       const Type = ["dep", "arrival", "alightTime", "meters"].includes(name)
         ? Float64Array
-        : ["serviceDate", "stopSequence", "lastStopSequence"].includes(name)
+        : ["serviceDate", "stopSequence", "lastStopSequence", "arrivalStopSequence"].includes(name)
           ? Uint32Array
           : Int32Array;
       const next = new Type(this.capacity);
@@ -379,6 +380,9 @@ export function createProfileSearch(
         kinds[i] === 1
           ? store.lastStopSequence[refs[i]]
           : batch.stopSequence?.[row] || 0;
+      store.arrivalStopSequence[id] = kinds[i] === 1
+        ? store.arrivalStopSequence[refs[i]]
+        : batch.arrivalStopSequence?.[row] || 0;
       options.push(id);
       if (boardable) {
         changed = store.insert(dRoot, id, false) || changed;
@@ -518,6 +522,7 @@ export function createProfileSearch(
             serviceDate: store.serviceDate[entry],
             stopSequence: store.stopSequence[entry],
             lastStopSequence: store.lastStopSequence[entry],
+            arrivalStopSequence: store.arrivalStopSequence[entry],
             boardStop: board.stopIdx,
             alightStop: alight.stopIdx,
             boardTime: store.dep[entry],

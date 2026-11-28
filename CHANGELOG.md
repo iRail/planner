@@ -4,6 +4,19 @@ All notable changes to `@irail/planner`. The library is 0.x: minor versions may
 change the API, patch versions are fixes and additions. Pin the version if you
 need stability.
 
+## Unreleased
+
+- Match GTFS-RT stops using optional `stopTemplate` mappings and GTFS stop
+  sequences, including sequence-only predictions, platform changes, repeated
+  station visits and `NO_DATA` propagation boundaries. Without identifier
+  templates, exact IRIs and unambiguous local identifiers work automatically.
+- Support publisher station and trip IRIs throughout station search,
+  liveboards, journeys and vehicle views. Group platforms using the stop
+  hierarchy and use the manifest's timezone for vehicle service dates.
+  Existing Belgian API identifiers remain compatible.
+- Verify Finland's timetable and Digitraffic updates, and add regression
+  coverage for generic identifiers and the worker path.
+
 ## 0.1.1 — 2026-11-09
 
 **Update if you use the iRail CDN timetable.** 0.1.0 can no longer load it: the

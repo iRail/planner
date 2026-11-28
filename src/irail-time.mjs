@@ -1,5 +1,5 @@
-// Belgian wall-clock time handling for the iRail calls: a vehicle is looked up
-// by Belgian calendar day. Everything else in the library is UTC epoch seconds.
+// Wall-clock helpers for source service dates. The iRail compatibility default
+// is Brussels; callers handling other sources pass the manifest's timezone.
 
 export const TIME_ZONE = "Europe/Brussels";
 

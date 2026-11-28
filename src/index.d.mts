@@ -23,6 +23,8 @@ export interface Source {
     name: (string | null)[];
     lat: Float64Array;
     lon: Float64Array;
+    /** Parent stop indices; -1 denotes a root station. */
+    parentIdx: Int32Array;
   };
   stopFamily: { searchable: number[] };
 }
@@ -95,6 +97,8 @@ export interface RideLeg {
   serviceDate: number;
   stopSequence: number;
   lastStopSequence: number;
+  /** Sequence of the alighting stop, including non-consecutive GTFS sequences. */
+  arrivalStopSequence: number;
   boardStop: number;
   alightStop: number;
   /** UTC epoch seconds, including any real-time delay. */
@@ -206,9 +210,9 @@ export interface StationsQuery extends IrailQuery {
 
 /** A station, labelled in the query's language. */
 export interface Station {
-  /** `BE.NMBS.008892007`; accepted wherever a station is asked for. */
+  /** Publisher station IRI, or a legacy `BE.NMBS.008892007` identifier for iRail. */
   id: string;
-  /** `http://irail.be/stations/NMBS/008892007` */
+  /** Publisher station IRI, or an iRail station URI. */
   uri: string;
   /** The label in the query's language, or the standard name without a translation. */
   name: string;
@@ -218,7 +222,7 @@ export interface Station {
 }
 /** A train, or a bus replacing one. */
 export interface Vehicle {
-  /** `BE.NMBS.IC508`; accepted by `vehicle()`. */
+  /** Publisher trip IRI, or a legacy `BE.NMBS.IC508` identifier for iRail. Accepted by `vehicle()`. */
   id: string;
   uri: string;
   /** `IC`, `S51`, `BUS`, … */
@@ -266,9 +270,9 @@ export interface LiveboardResult<Entry> {
 }
 
 export interface VehicleQuery extends IrailQuery {
-  /** `BE.NMBS.IC508` or `IC508`. */
+  /** Publisher trip IRI (or unique local id), or `BE.NMBS.IC508` / `IC508` for iRail. */
   id: string;
-  /** Any instant of the Belgian day to look at. Default: today. */
+  /** Any instant of the day in the source manifest's timezone. Default: today. */
   date?: Instant;
 }
 export interface VehicleStop {

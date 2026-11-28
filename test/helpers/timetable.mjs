@@ -65,9 +65,12 @@ export async function timetable({
   tripShortNames = [],
   stationRows,
   headsignRows,
+  stopRows,
+  tripRows,
+  routeRows,
 } = {}) {
   const directory = await mkdtemp(path.join(tmpdir(), "lc-planner-"));
-  const stops = ["Origin", "Interchange", "Destination", "Disconnected"].map(
+  const stops = stopRows ?? ["Origin", "Interchange", "Destination", "Disconnected"].map(
     (name, i) => ({
       name,
       lat: 51 + i * 0.1,
@@ -82,13 +85,13 @@ export async function timetable({
     4,
     ...(connections ?? []).map((row) => row.tripIdx + 1),
   );
-  const trips = Array.from({ length: tripCount }, (_, i) => ({
+  const trips = tripRows ?? Array.from({ length: tripCount }, (_, i) => ({
     routeIdx: 0,
     headsign: "Destination",
     shortName: tripShortNames[i] ?? null,
     iri: iri("trips", i),
   }));
-  const routes = [
+  const routes = routeRows ?? [
     {
       shortName: "IC",
       longName: "Intercity",

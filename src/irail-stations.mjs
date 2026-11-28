@@ -1,4 +1,4 @@
-// Station knowledge for the iRail-style API and the comparison page.
+// Station knowledge for any LC timetable, with optional iRail translations.
 //
 // The LC `stops.arrow` has one label per stop. iRail's CDN publishes the rest in
 // a `stations.arrow` extension (one row per station: `name`, `alternativeFr`,
@@ -9,6 +9,11 @@
 // ids (`BE.NMBS.008892007`).
 
 import { loadExtensionRows } from "./irail-extensions.mjs";
+import {
+  belgianStationKey,
+  identifierIndex,
+  stopRoots,
+} from "./transit-identifiers.mjs";
 
 export const LANGUAGES = ["en", "nl", "fr", "de"];
 const ALTERNATIVE_COLUMNS = {
@@ -22,21 +27,16 @@ const ALTERNATIVE_COLUMNS = {
  * The numeric NMBS/SNCB station number shared by stop IRIs and API station
  * identifiers: a string without leading zeros, or null when there is none.
  */
-export function stationKey(identifier) {
-  if (typeof identifier !== "string") return null;
-  const match =
-    /\/stops\/S?(\d+)(?:_[^/]*)?$/u.exec(identifier) ||
-    /(?:BE\.NMBS\.|\/stations\/NMBS\/)0*(\d+)$/u.exec(identifier) ||
-    /^0*(\d{6,9})$/u.exec(identifier);
-  return match ? String(Number(match[1])) : null;
-}
+export const stationKey = belgianStationKey;
 
 /** The iRail API's station identifier (`BE.NMBS.008892007`) for a station key. */
-export const apiStationId = (key) => `BE.NMBS.${String(key).padStart(9, "0")}`;
+export const apiStationId = (key) =>
+  /^\d+$/u.test(key) ? `BE.NMBS.${String(key).padStart(9, "0")}` : key;
 
 /** The iRail station URI (`http://irail.be/stations/NMBS/008892007`). */
 export const stationUri = (key) =>
-  `http://irail.be/stations/NMBS/${String(key).padStart(9, "0")}`;
+  /^\d+$/u.test(key)
+    ? `http://irail.be/stations/NMBS/${String(key).padStart(9, "0")}` : key;
 
 export function normalizeLanguage(value) {
   const language = String(value || "")
@@ -61,25 +61,29 @@ export function loadStationRows(manifestUrl, options = {}) {
 }
 
 /**
- * One record per station that the timetable can route from, most frequently
+ * One record per root of the stop hierarchy, most frequently
  * served first: `{ key, iri, name, names: { fr, nl, de, en }, lat, lon,
  * avgStopTimes, stopIdx, stopIdxs, searchNames }`. `name` is the standard name,
  * `names` the translations that exist, `stopIdx` the station-level stop and
  * `stopIdxs` every stop (platforms included) of the station. Stations the table
  * does not list (or all of them, when `rows` is empty) fall back to the stop's
- * own label. Table rows without any stop in the timetable are kept in
+ * own label. Publisher IRIs are retained; Belgian station numbers remain
+ * available as legacy aliases. Table rows without any stop are kept in
  * `unrouted`, so a station list can still show them.
  */
-export function buildStations({ rows = [], ids, names, searchable, lat, lon }) {
+export function buildStations({
+  rows = [], ids, names, searchable, lat, lon, parentIdx,
+}) {
+  const roots = stopRoots(parentIdx, ids.length);
+  const keyOf = (idx) => stationKey(ids[roots[idx]]) ?? ids[roots[idx]];
   const stopIndex = new Map();
   for (const idx of searchable) {
-    const key = stationKey(ids[idx]);
-    if (key !== null && !stopIndex.has(key)) stopIndex.set(key, idx);
+    const key = keyOf(idx);
+    if (!stopIndex.has(key)) stopIndex.set(key, idx);
   }
   const stopIdxs = new Map();
   for (let idx = 0; idx < ids.length; idx += 1) {
-    const key = stationKey(ids[idx]);
-    if (key === null) continue;
+    const key = keyOf(idx);
     if (!stopIdxs.has(key)) stopIdxs.set(key, []);
     stopIdxs.get(key).push(idx);
   }
@@ -89,8 +93,8 @@ export function buildStations({ rows = [], ids, names, searchable, lat, lon }) {
   const coordinate = (value, fallback) =>
     Number.isFinite(value) ? value : (fallback ?? NaN);
   for (const row of rows) {
-    const key = stationKey(row.iri);
-    if (key === null || listed.has(key)) continue;
+    const key = stationKey(row.iri) ?? row.iri;
+    if (!key || listed.has(key)) continue;
     listed.add(key);
     const stopIdx = stopIndex.get(key);
     const station = {
@@ -107,6 +111,7 @@ export function buildStations({ rows = [], ids, names, searchable, lat, lon }) {
       avgStopTimes: Number(row.avgStopTimes) || 0,
       stopIdx,
       stopIdxs: stopIdxs.get(key) ?? [],
+      stopIris: (stopIdxs.get(key) ?? []).map((idx) => ids[idx]),
     };
     station.searchNames = searchNames(station);
     (stopIdx === undefined ? unrouted : stations).push(station);
@@ -123,6 +128,7 @@ export function buildStations({ rows = [], ids, names, searchable, lat, lon }) {
       avgStopTimes: rows.length ? 0 : stopIdxs.get(key).length,
       stopIdx,
       stopIdxs: stopIdxs.get(key),
+      stopIris: stopIdxs.get(key).map((idx) => ids[idx]),
     };
     station.searchNames = searchNames(station);
     stations.push(station);
@@ -352,9 +358,22 @@ export function stationByName(stations, text) {
  * irail.be's station search (without fuzzy matching: a typo is an error here,
  * not another station). Returns null when nothing matches.
  */
+const stationIndexes = new WeakMap();
 export function resolveStation(stations, input) {
   const text = String(input ?? "").trim();
   if (!text) return null;
+  if (!stationIndexes.has(stations)) {
+    const iris = [];
+    const records = [];
+    for (const station of [...stations, ...(stations.unrouted ?? [])])
+      for (const iri of new Set([station.iri, ...(station.stopIris ?? [])])) {
+        iris.push(iri);
+        records.push(station);
+      }
+    stationIndexes.set(stations, identifierIndex(iris, records));
+  }
+  const direct = stationIndexes.get(stations).resolve(text);
+  if (direct) return direct;
   const key = /^(BE\.NMBS\.|http:\/\/irail\.be\/stations\/NMBS\/)?0*\d{6,9}$/u.test(
     text,
   )

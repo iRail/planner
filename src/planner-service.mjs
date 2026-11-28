@@ -39,6 +39,7 @@ export function createPlannerService(planner) {
           leg.serviceDate,
           leg.boardStop,
           "dep",
+          leg.stopSequence,
         );
         const alight = planner.realtimeStop?.(
           source,
@@ -46,6 +47,7 @@ export function createPlannerService(planner) {
           leg.serviceDate,
           leg.alightStop,
           "arr",
+          leg.arrivalStopSequence,
         );
         Object.assign(leg, {
           boardDelay: board?.delay ?? 0,
@@ -245,6 +247,7 @@ export function createPlannerService(planner) {
           name: source.stops.name,
           lat: source.stops.lat,
           lon: source.stops.lon,
+          parentIdx: source.stops.parentIdx,
         },
         stopFamily: { searchable: source.stopFamily.searchable },
       }));
