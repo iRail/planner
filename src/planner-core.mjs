@@ -45,6 +45,7 @@ export function createPlanner(
   // when each source's feed gets published, to time the next check.
   const feedCopies = new Map();
   const feedClocks = new Map();
+  let realtimeGeneration = 0;
   let previousNetwork;
   let previousSources;
   let previousWalk;
@@ -158,26 +159,48 @@ export function createPlanner(
   }
 
   /**
-   * Fetch the GTFS Realtime feeds the sources' manifests advertise and apply
-   * them to every later search. Resolves to one status per source:
-   * `{ sourceId, supported, timestamp, changed, ... }`. `changed` is false
-   * when the feed has not been regenerated since the last call. A failing feed
-   * rejects and leaves the previous overlay in place.
+   * Download and decode without mutating overlays, validators or feed clocks.
+   * Applying the prepared snapshot is a separate, serialized operation.
    */
-  async function refreshRealtime(sources) {
-    const statuses = [];
+  async function prepareRealtime(sources) {
+    const generation = realtimeGeneration;
+    const entries = [];
     for (const source of sources) {
       const feeds = realtimeFeeds(source.manifest, source.manifestUrl);
       if (!feeds.length) {
+        entries.push({ source, decoded: [] });
+        continue;
+      }
+      const decoded = await Promise.all(
+        feeds.map((feed) => fetchFeed(source, feed)),
+      );
+      entries.push({ source, decoded });
+    }
+    return { generation, entries };
+  }
+
+  // This phase is synchronous and runs in the same queue as searches. Neither
+  // a slow download nor its completion can replace an active search's overlay.
+  function applyRealtime(prepared) {
+    if (prepared.generation !== realtimeGeneration)
+      throw new Error("Timetable changed while loading real-time data");
+    const statuses = [];
+    for (const { source, decoded } of prepared.entries) {
+      if (!decoded.length) {
         statuses.push({ sourceId: source.id, supported: false, changed: false });
         continue;
       }
       const clock =
         feedClocks.get(source.id) ??
         feedClocks.set(source.id, createFeedClock()).get(source.id);
-      const decoded = await Promise.all(
-        feeds.map((feed) => fetchFeed(source, feed, clock)),
-      );
+      for (const entry of decoded) {
+        clock.see(entry.validators, entry.asked,
+          entry.decoded.timestamp ? entry.decoded.timestamp * 1000 : undefined);
+        if (!entry.same)
+          feedCopies.set(`${source.id}\n${entry.feed.url}`, {
+            validators: entry.validators, decoded: entry.decoded,
+          });
+      }
       const previous = realtime.get(source.id);
       let next = previous;
       // A copy that is the one we have needs no new overlay.
@@ -209,6 +232,35 @@ export function createPlanner(
     return statuses;
   }
 
+  async function refreshRealtime(sources) {
+    return applyRealtime(await prepareRealtime(sources));
+  }
+
+  function getRealtimeStatus(sources) {
+    return sources.map((source) => {
+      const overlay = realtime.get(source.id);
+      const clock = feedClocks.get(source.id);
+      // Availability is metadata only: a malformed feed URL must not break a
+      // scheduled search. Validation/download errors belong to the refresh.
+      const supported = [].concat(source.manifest.realtime ?? []).some((feed) =>
+        [].concat(feed?.["@type"] ?? []).includes("GtfsRealtimeFeed"),
+      );
+      return {
+        sourceId: source.id,
+        supported,
+        loaded: Boolean(overlay),
+        changed: false,
+        ...(overlay ? {
+          timestamp: overlay.timestamp,
+          ...overlay.stats,
+          publishedAt: clock.published(),
+          age: clock.age(Date.now()),
+          nextCheckIn: clock.nextCheckIn(Date.now()),
+        } : {}),
+      };
+    });
+  }
+
   /**
    * One feed's trip updates. When we hold a copy, a HEAD request first asks
    * whether the publisher has a newer one (its `ETag` or `Last-Modified`
@@ -216,7 +268,7 @@ export function createPlanner(
    * whole feed. The feed is then read without the browser's HTTP cache, which
    * the feed's own `max-age` could otherwise keep stale for a while.
    */
-  async function fetchFeed(source, feed, clock) {
+  async function fetchFeed(source, feed) {
     const key = `${source.id}\n${feed.url}`;
     const held = feedCopies.get(key);
     const asked = Date.now();
@@ -228,26 +280,19 @@ export function createPlanner(
       if (head?.ok) {
         const seen = feedValidators(head.headers, asked);
         if (sameCopy(held.validators, seen)) {
-          clock.see(seen, asked);
-          return { feed, decoded: held.decoded, same: true };
+          return { feed, decoded: held.decoded, same: true, validators: seen, asked };
         }
       }
     }
     const response = await fetchResponse(feed.url, { cache: "no-cache" });
     const validators = feedValidators(response.headers, asked);
     const decoded = decodeTripUpdates(await response.arrayBuffer());
-    clock.see(
-      validators,
-      asked,
-      // Without `Last-Modified` the feed's own timestamp is the best we have.
-      decoded.timestamp ? decoded.timestamp * 1000 : undefined,
-    );
-    feedCopies.set(key, { validators, decoded });
-    return { feed, decoded, same: false };
+    return { feed, decoded, same: false, validators, asked };
   }
 
   /** Forget all real-time data, for example when sources are loaded again. */
   function resetRealtime() {
+    realtimeGeneration += 1;
     realtime.clear();
     overlaid.clear();
     feedCopies.clear();
@@ -278,6 +323,11 @@ export function createPlanner(
       previousSources = sources.slice();
       previousWalk = maxWalkMeters;
     }
+    // The network caches source views and walking links, but a later feed can
+    // widen page bounds. Refresh that field even when the timetable is reused.
+    previousNetwork.sources.forEach((source, i) => {
+      source.realtimeMargin = sources[i].realtimeMargin;
+    });
     return previousNetwork;
   }
 
@@ -679,6 +729,9 @@ export function createPlanner(
     stationDirectory,
     headsignDirectory,
     refreshRealtime,
+    prepareRealtime,
+    applyRealtime,
+    getRealtimeStatus,
     resetRealtime,
     realtimeStop,
     hasDisruptions,

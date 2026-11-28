@@ -1,4 +1,5 @@
 import { resolveDataUrl } from "../src/planner-config.mjs";
+import { needsRealtime } from "./realtime.mjs";
 import { PlannerClient, createPlannerWorker } from "../src/browser.mjs";
 import { dataUrl } from "./config.mjs";
 import { createTrainViews } from "./trains.mjs";
@@ -752,6 +753,10 @@ async function search() {
     state.running = false;
     els.search.disabled = false;
     if (state.pendingRefresh) refreshResults();
+    if (state.lastRun && !Number.isFinite(state.feed?.timestamp)) {
+      if (state.watcher) state.watcher.pollNow();
+      else startWatching({ immediate: true });
+    }
   }
 }
 
@@ -799,23 +804,33 @@ async function refreshResults() {
 function liveSummary() {
   const feed = state.feed;
   if (!feed?.supported) return "";
+  if (state.lastRun?.planner.value?.realtime?.some((s) => s.supported && !s.loaded))
+    return Number.isFinite(feed.timestamp)
+      ? "Scheduled journey times · applying real-time updates"
+      : "Scheduled timetable · real-time data has not loaded";
+  if (!Number.isFinite(feed.timestamp))
+    return "Scheduled timetable · real-time data has not loaded";
   return `Real-time feed of ${formatClock(feed.timestamp * 1000)} · ${feed.delayed} delayed and ${feed.canceled} canceled trips`;
 }
 
 // kind: live | stale | off
 function showLive(kind, flash) {
   els.live.hidden = false;
-  els.live.classList.toggle("is-live", kind === "live");
+  els.live.classList.toggle("is-live", kind === "live" && Number.isFinite(state.feed?.timestamp));
   els.live.classList.toggle("is-stale", kind === "stale");
   const parts = [liveSummary()];
   if (kind === "stale")
-    parts.push("could not reach the feed, showing the last data");
+    parts.push(Number.isFinite(state.feed?.timestamp)
+      ? "could not reach the feed, showing the last data"
+      : "could not reach the feed, showing scheduled times");
   else if (kind === "off") parts.push("automatic updates are off");
   else {
     if (state.checkedAt) parts.push(`checked ${formatClock(state.checkedAt)}`);
     if (state.lastRun?.updatedAt)
       parts.push(`results updated ${formatClock(state.lastRun.updatedAt)}`);
-    if (kind === "live") parts.push("checking when a new copy is due");
+    if (kind === "live") parts.push(!state.lastRun && !Number.isFinite(state.feed?.timestamp)
+      ? "real-time updates will follow the first search"
+      : "checking when a new copy is due");
   }
   els.liveText.textContent = parts.filter(Boolean).join(" · ");
   if (flash) {
@@ -828,19 +843,21 @@ function startWatching({ immediate = false } = {}) {
   stopWatching();
   if (!els.liveToggle.checked || document.hidden || !state.feed?.supported)
     return;
+  if (!Number.isFinite(state.feed.timestamp) && !state.lastRun) return;
   const watcher = state.planner.watchRealtime({
     intervalMs: LIVE_INTERVAL_MS,
     immediate,
+    background: true,
   });
   watcher.addEventListener("poll", (event) => {
     state.feed = event.detail[0];
     state.checkedAt = Date.now();
     showLive("live");
     trains.refreshBoard();
-  });
-  watcher.addEventListener("update", () => {
-    refreshResults();
-    trains.refresh();
+    if (event.detail.some((status) => status.changed) || needsRealtime(state.lastRun?.planner.value?.realtime, event.detail)) {
+      refreshResults();
+      trains.refresh();
+    }
   });
   watcher.addEventListener("error", () => showLive("stale"));
   state.watcher = watcher;
@@ -866,7 +883,7 @@ els.liveNow.addEventListener("click", async () => {
   try {
     // Re-ask both sides, even if the planner's feed has not changed: the
     // iRail API may have.
-    const [status] = await state.planner.refreshRealtime();
+    const [status] = await state.planner.refreshRealtime({ background: true });
     state.feed = status;
     state.checkedAt = Date.now();
     await refreshResults();
@@ -911,7 +928,7 @@ async function init() {
       console.warn("Station translations unavailable:", error);
       return null;
     });
-    const [source] = await state.planner.request("init", { dataUrl: url });
+    const [source] = await state.planner.request("init", { dataUrl: url, realtime: false });
     state.initMs = performance.now() - started;
     if (!source) throw new Error("no source could be loaded");
     state.source = source;
@@ -951,14 +968,8 @@ async function init() {
     for (const input of [els.from, els.to, els.search]) input.disabled = false;
 
     els.status.textContent = `Planner ready: ${state.stations.length.toLocaleString()} stations loaded in ${formatMs(state.initMs)}${rows ? "" : "; station translations unavailable, showing the timetable's own names"}.`;
-    // The planner loaded the real-time feed while starting; this reads its
-    // status (and checks for anything newer), then keeps checking.
-    try {
-      [state.feed] = await state.planner.refreshRealtime();
-      state.checkedAt = Date.now();
-    } catch (error) {
-      console.warn("Real-time feed unavailable:", error);
-    }
+    // Inspect availability without fetching the feed before the first route.
+    [state.feed] = await state.planner.getRealtimeStatus();
     if (state.feed?.supported) {
       showLive("live");
       startWatching();

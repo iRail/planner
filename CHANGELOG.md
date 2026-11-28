@@ -6,6 +6,15 @@ need stability.
 
 ## Unreleased
 
+- Add opt-in `refreshRealtime({ background: true })` and background watching,
+  keeping downloads outside the search queue and applying snapshots between
+  searches. Existing initialization and refresh defaults are unchanged.
+- Add network-free `getRealtimeStatus()` and per-result real-time metadata.
+  Both playgrounds now show scheduled results first and replan when updates
+  arrive. Fix cached network page bounds so delayed departures skipped by a
+  scheduled search can be discovered by the replan.
+- Add a repeatable cold-cache network benchmark and concurrency regressions
+  for slow feeds, failures, timetable reloads and worker snapshot consistency.
 - Match GTFS-RT stops using optional `stopTemplate` mappings and GTFS stop
   sequences, including sequence-only predictions, platform changes, repeated
   station visits and `NO_DATA` propagation boundaries. Without identifier

@@ -82,6 +82,10 @@ for (const call of ["init", "plan", "isochrone", "stations", "liveboard", "conne
   assert.equal(typeof planner[call], "function", call);
 for (const call of ["stations", "liveboard", "connections", "vehicle", "composition", "disturbances", "occupancyFeedback"])
   assert.equal(typeof browser.PlannerClient.prototype[call], "function", "PlannerClient." + call);
+for (const call of ["refreshRealtime", "getRealtimeStatus", "watchRealtime"]) {
+  assert.equal(typeof planner[call], "function", call);
+  assert.equal(typeof browser.PlannerClient.prototype[call], "function", "PlannerClient." + call);
+}
 
 // Calls whose data source is not supported yet say so.
 for (const call of ["composition", "disturbances", "occupancyFeedback"]) {

@@ -26,7 +26,9 @@ export class Planner {
     const request = this.queue.then(() =>
       this.handle(type, payload, onProgress),
     );
-    this.queue = request.catch(() => {});
+    // Background preparation waits for earlier requests to finish, but its
+    // network work does not hold up later searches. Applying it is queued.
+    if (type !== "realtime:prepare") this.queue = request.catch(() => {});
     return request;
   }
 

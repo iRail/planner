@@ -467,6 +467,17 @@ const connections = await planner.connections({
           barriers.
         </p>
         <p>
+          This playground shows scheduled results first, then replans when
+          real-time data arrives. In your own application, use
+          <code>planner.init(undefined, { realtime: false })</code>, plan the
+          route, then call
+          <code>planner.refreshRealtime({ background: true })</code> and plan
+          again. Downloads stay outside the search queue; each search uses one
+          complete snapshot. <code>planner.getRealtimeStatus()</code> reads
+          availability without downloading the feed. Existing API defaults
+          still load real-time data during initialization.
+        </p>
+        <p>
           Read the
           <a href="https://linkedconnections.org/specification/2-0-alpha"
             >LC 2.0-alpha draft</a

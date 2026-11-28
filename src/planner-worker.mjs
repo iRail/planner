@@ -30,7 +30,7 @@ const handle = createPlannerService(
 // the cache. Fetches within a scan still run concurrently.
 let queue = Promise.resolve();
 self.addEventListener("message", ({ data: { id, type, payload } }) => {
-  queue = queue.then(async () => {
+  const request = queue.then(async () => {
     try {
       const result = await handle(type, payload, (progress) => {
         self.postMessage({ id, type: "progress", progress });
@@ -45,4 +45,5 @@ self.addEventListener("message", ({ data: { id, type, payload } }) => {
       });
     }
   });
+  if (type !== "realtime:prepare") queue = request;
 });

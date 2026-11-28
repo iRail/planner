@@ -1,0 +1,17 @@
+{
+  "runs": 2,
+  "concurrency": 1,
+  "profiles": [
+    { "name": "1.6 Mbps / 150 ms", "downlinkKbps": 1600, "latencyMs": 150 },
+    { "name": "400 kbps / 400 ms", "downlinkKbps": 400, "latencyMs": 400 }
+  ],
+  "datasets": [
+    {
+      "name": "Gent–Liège",
+      "snapshot": "/tmp/irail-cold-start",
+      "dataUrl": "https://irail.github.io/iRail-cdn/manifest.jsonld",
+      "from": "http://irail.be/stations/NMBS/008892007",
+      "to": "http://irail.be/stations/NMBS/008841004"
+    }
+  ]
+}

@@ -9,7 +9,40 @@ const ARRIVE_STEP = 3 * 3600; // how far before the deadline an arrive-by search
 
 export function createPlannerService(planner) {
   let sources = [];
+  let generation = 0;
+  let nextRealtimeTicket = 0;
+  let realtimeDownload;
+  const preparedRealtime = new Map();
   const irail = createIrailApi(planner);
+
+  async function prepareRealtime() {
+    if (!sources.length)
+      throw new Error("Initialize the planner before querying");
+    const currentSources = sources;
+    const currentGeneration = generation;
+    if (!realtimeDownload) {
+      const download = planner.prepareRealtime(currentSources);
+      realtimeDownload = download;
+      // Each caller gets its own ticket for the shared download. A later
+      // initialization must not be cleared by an older download's completion.
+      download.finally(() => {
+        if (realtimeDownload === download) realtimeDownload = undefined;
+      }).catch(() => {});
+    }
+    const prepared = await realtimeDownload;
+    if (generation !== currentGeneration)
+      throw new Error("Timetable changed while loading real-time data");
+    const ticket = ++nextRealtimeTicket;
+    preparedRealtime.set(ticket, prepared);
+    return { ticket };
+  }
+
+  function applyRealtime({ ticket } = {}) {
+    const prepared = preparedRealtime.get(ticket);
+    if (!prepared) throw new Error("Real-time snapshot is no longer available");
+    preparedRealtime.delete(ticket);
+    return planner.applyRealtime(prepared);
+  }
 
   // The headsign of a leg, in the reader's language when there is one (and then
   // the texts in every language, so a page can switch without planning again).
@@ -216,6 +249,9 @@ export function createPlannerService(planner) {
 
   return async function handle(type, payload, onProgress) {
     if (type === "init") {
+      generation += 1;
+      realtimeDownload = undefined;
+      preparedRealtime.clear();
       const descriptors = await planner.discoverSources(payload?.dataUrl);
       const results = await Promise.allSettled(
         descriptors.map(planner.loadSource),
@@ -226,7 +262,8 @@ export function createPlannerService(planner) {
       if (new Set(loaded.map((source) => source.id)).size !== loaded.length)
         throw new Error("Source IDs must be unique");
       sources = loaded;
-      // Real-time data is on unless asked otherwise, and never blocks a start.
+      // The first real-time attempt is awaited unless asked otherwise.
+      // A failed attempt falls back to the schedule.
       planner.resetRealtime?.();
       if (payload?.realtime !== false)
         await planner.refreshRealtime?.(sources).catch(() => {});
@@ -252,10 +289,17 @@ export function createPlannerService(planner) {
         stopFamily: { searchable: source.stopFamily.searchable },
       }));
     }
+    if (type === "realtime:prepare") return prepareRealtime();
+    if (type === "realtime:apply") return applyRealtime(payload);
+    if (type === "realtime-status") {
+      if (!sources.length)
+        throw new Error("Initialize the planner before querying");
+      return planner.getRealtimeStatus(sources);
+    }
     if (type === "realtime") {
       if (!sources.length)
         throw new Error("Initialize the planner before querying");
-      return planner.refreshRealtime(sources);
+      return applyRealtime(await prepareRealtime());
     }
     if (IRAIL_CALLS.has(type)) {
       if (!sources.length)
@@ -305,8 +349,10 @@ export function createPlannerService(planner) {
         scanned: result.scanned,
         pages: result.pages,
         diagnostics: result.diagnostics,
+        realtime: planner.getRealtimeStatus(selected),
       };
     }
-    return planLabeled(payload, selected, onProgress);
+    const result = await planLabeled(payload, selected, onProgress);
+    return { ...result, realtime: planner.getRealtimeStatus(selected) };
   };
 }

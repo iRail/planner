@@ -154,6 +154,8 @@ export interface Journey {
   legs: (RideLeg | WalkLeg)[];
 }
 export interface JourneyResult {
+  /** The real-time snapshots used for this result; supported but unloaded feeds mean scheduled results. */
+  realtime?: RealtimeStatus[];
   /** At least one journey can be traveled. False when all that exist are canceled. */
   found: boolean;
   /** By departure time. Canceled journeys are among them, flagged. */
@@ -171,6 +173,8 @@ export interface JourneyResult {
   diagnostics: Record<string, unknown>;
 }
 export interface IsochroneResult {
+  /** The real-time snapshots used for this result. */
+  realtime?: RealtimeStatus[];
   found: boolean;
   noAccess: boolean;
   origin: Point;
@@ -423,6 +427,8 @@ export interface RealtimeStatus {
   supported: boolean;
   /** False when the feed has not been regenerated since the previous poll. */
   changed: boolean;
+  /** Present on status reads and result metadata: whether an overlay has been applied. */
+  loaded?: boolean;
   /** When the feed was produced, UTC epoch seconds. */
   timestamp?: number;
   /**
@@ -446,7 +452,14 @@ export interface RealtimeStatus {
   delayed?: number;
   canceled?: number;
 }
-export interface WatchOptions {
+export interface RefreshRealtimeOptions {
+  /**
+   * Download without blocking queued searches, then apply the complete snapshot
+   * between searches. Default false preserves serialized refresh behavior.
+   */
+  background?: boolean;
+}
+export interface WatchOptions extends RefreshRealtimeOptions {
   /**
    * Milliseconds between polls, at least 1000. Default 30000. With `adaptive`,
    * only the wait when the feed gives no timing.
@@ -510,7 +523,9 @@ export interface RealtimeApi {
    * Fetch the manifest's GTFS Realtime feed now and apply it to every later
    * search. Rejects when the feed cannot be read; the last data stays in use.
    */
-  refreshRealtime(): Promise<RealtimeStatus[]>;
+  refreshRealtime(options?: RefreshRealtimeOptions): Promise<RealtimeStatus[]>;
+  /** Read feed availability and loaded state without making an HTTP request. */
+  getRealtimeStatus(): Promise<RealtimeStatus[]>;
   /** Poll the feed, timed to when it is published (every 30 s without timing); listen for `update` events. */
   watchRealtime(options?: WatchOptions): RealtimeWatcher;
 }
@@ -522,6 +537,7 @@ export interface PlannerRequests {
     onProgress?: OnProgress,
   ): Promise<Source[]>;
   request(type: "realtime", payload?: Record<string, never>): Promise<RealtimeStatus[]>;
+  request(type: "realtime-status", payload?: Record<string, never>): Promise<RealtimeStatus[]>;
   request(
     type: "plan",
     payload: JourneyQuery & { maxWalkMeters: number },
@@ -547,6 +563,7 @@ export class Planner implements PlannerRequests, IrailApi, RealtimeApi {
   /** Loads the timetable and, unless `realtime` is false, its real-time feed. */
   init(dataUrl?: string, options?: { realtime?: boolean }): Promise<Source[]>;
   refreshRealtime: RealtimeApi["refreshRealtime"];
+  getRealtimeStatus: RealtimeApi["getRealtimeStatus"];
   watchRealtime: RealtimeApi["watchRealtime"];
   plan(query: JourneyQuery, onProgress?: OnProgress): Promise<JourneyResult>;
   isochrone(

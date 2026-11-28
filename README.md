@@ -98,14 +98,16 @@ instead of IRIs, use [the iRail calls](#irail-api-calls): `stations()`,
 `createPlanner(options)` returns a `Planner`; `new Planner(options)` is equivalent.
 Options are `dataUrl`, `cacheBytes`, and an optional Fetch-compatible `fetch`
 function for custom HTTP transport. The Node entry point creates no workers and
-imports no browser globals. Calls on one instance run sequentially; create
-separate instances for independent concurrent workloads.
+imports no browser globals. Searches and feed application on one instance run
+sequentially; an opt-in background real-time download can overlap searches.
+Create separate instances for independent concurrent planning workloads.
 
 | Method                                              | Returns                                                                                                                                               |
 | --------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `await planner.init(dataUrl?, { realtime? })`       | Source metadata, stop IRIs/names/coordinates, searchable station indices, release ID, timezone and coverage. Call again to load a new release. Also loads the real-time feed unless `realtime` is `false`. |
-| `await planner.refreshRealtime()`                   | Re-reads the manifest's GTFS Realtime feed; one `{ sourceId, supported, changed, timestamp, … }` per source. See [Real-time updates](#real-time-updates). |
-| `planner.watchRealtime({ intervalMs?, adaptive? })` | Polls the feed, timed to when it is published (about every 30 s), and emits `update` events when it changes. Returns a watcher with `stop()`.        |
+| `await planner.refreshRealtime({ background? })`    | Re-reads the manifest's GTFS Realtime feed; one `{ sourceId, supported, changed, timestamp, … }` per source. With `background: true`, downloading does not block searches. |
+| `await planner.getRealtimeStatus()`                | Reads feed availability, `loaded` state and the applied snapshot's timestamp/statistics without an HTTP request. |
+| `planner.watchRealtime({ intervalMs?, adaptive?, background? })` | Polls the feed, timed to when it is published (about every 30 s), and emits `update` events when it changes. Returns a watcher with `stop()`.        |
 | `await planner.plan(query, onProgress?)`            | `{ found, options, totalOptions, scanned, window, diagnostics }`. Each option has `departure`, `arrival`, `transfers` and `legs`.                     |
 | `await planner.isochrone(query, onProgress?)`       | `{ found, noAccess, origin, points, maxWalkMeters, scanned, pages, diagnostics }`. Points include coordinates, names, networks and `durationSeconds`. |
 | `await planner.request(type, payload, onProgress?)` | The underlying message protocol (`init`, `plan`, `isochrone` and the iRail calls), also used by `PlannerClient`.                                      |
@@ -172,6 +174,41 @@ runs of the same trip.
 
 The scheduled pages stay untouched in the cache; the overlay is applied to a copy,
 so a feed update costs one small download and no page reloads.
+
+**Scheduled results first.** Existing calls keep their behavior: `init()` waits
+for its initial feed attempt, and `refreshRealtime()` runs before later queued
+searches. For a faster first result, skip that initial download and opt into
+background refresh:
+
+```js
+await planner.init(undefined, { realtime: false });
+showJourneys(await planner.plan(query)); // scheduled; label as provisional
+
+await planner.refreshRealtime({ background: true });
+showJourneys(await planner.plan(query)); // includes the applied real-time data
+```
+
+Other searches can finish while the background feed is downloading. The
+complete snapshot is installed between requests, so a search never mixes
+old and new updates. Awaiting `refreshRealtime` still waits until installation
+is complete. Simultaneous refreshes share their download; reinitializing the
+planner discards an in-flight snapshot from the old timetable.
+
+`getRealtimeStatus()` makes no HTTP request. It reports `supported: true,
+loaded: false` when a feed is advertised but has not been applied yet. `plan`
+and `isochrone` results also include a `realtime` status array describing the
+snapshots used by that particular result. When a supported source has
+`loaded: false`, its results are scheduled. A failed refresh leaves the
+previous snapshot in use, or the schedule if none has been loaded.
+
+Re-run the query after the feed arrives: delays and cancellations can change
+which journeys exist, so updating the displayed times alone is insufficient.
+Scheduled connection pages are reused from the cache; a changed search window
+or newly reachable region can require additional pages. To keep subsequent
+updates nonblocking too, use `watchRealtime({ background: true })` and replan
+on its `update` event. `PlannerClient` exposes the same methods and options.
+Both playground pages use scheduled results first and start their background
+watcher after the first result has been displayed.
 
 **Canceled journeys.** By default a search also returns the journeys that would
 exist if the canceled trains ran, so a traveller sees "the 08:12 is canceled" rather
@@ -489,6 +526,39 @@ npm run preview             # preview the production build
 npm pack --dry-run          # inspect the library package
 npm run build:proto         # regenerate src/gtfs-realtime.mjs from proto/gtfs-realtime.proto
 ```
+
+To measure cold-cache planning on slow connections, capture a route's HTTP
+resources once, then replay the same snapshot with controlled latency and a
+shared bandwidth limit:
+
+```sh
+node scripts/benchmark-cold-start.mjs --capture scripts/benchmark.example.json
+node scripts/benchmark-cold-start.mjs scripts/benchmark.example.json /tmp/planner-latency.json
+```
+
+Copy the example configuration to select other direct manifest URLs, stations
+(names or IRIs), snapshots, network profiles and repeat counts. The capture
+step needs network access; replay is offline and rejects uncaptured requests.
+Each trial starts with a fresh planner and no HTTP cache. Concurrent downloads
+share the configured bandwidth. Wire sizes use encoded HTTP `Content-Length`
+where available and a recompression estimate otherwise. Timings include real
+Arrow/protobuf decoding and planning on the host CPU, but exclude browser/app
+startup, rendering, DNS/TLS and slower mobile-device CPU. Browser CORS rules
+still apply to the live application even though capture runs in Node.
+
+The benchmark compares legacy playground startup (`init`, real-time
+status check, plan) with schedule-first (`init(..., { realtime: false })`,
+plan, `refreshRealtime({ background: true })`, plan again). It also checks that
+a cached search can finish while the feed is downloading. It reports the first
+result, final real-time result, request timeline, bytes and a warm repeat. Final journeys
+must agree between strategies. A scheduled first result is provisional:
+applying real-time updates requires rerunning the search to account for
+cancellations, missed transfers and newly boardable delayed trains. Cached
+scheduled pages are reused; some updates can require additional pages.
+
+`init()` currently waits for its initial GTFS-RT attempt unless `realtime` is
+false. Default `refreshRealtime()` also holds up queued searches until the
+download finishes; `refreshRealtime({ background: true })` avoids that wait.
 
 The library lives in `src/`, tests in `test/`, and the interactive demo plus hosted
 API documentation in [`playground/`](playground/README.md). `npm run build` is an

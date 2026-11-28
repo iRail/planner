@@ -1,5 +1,6 @@
 import { dataUrl } from "./config.mjs";
 import { resolveDataUrl } from "../src/planner-config.mjs";
+import { needsRealtime, summarizeFeeds } from "./realtime.mjs";
 import { normalizeLanguage, stationKey } from "../src/irail-stations.mjs";
 import {
   createTrainViews,
@@ -24,6 +25,8 @@ const state = {
   origin: null, // { sourceId, stopIdx } | null
   destination: null,
   lastQuery: null, // the plan request on screen, repeated when real-time data changes
+  resultRealtime: null, // snapshots used by the displayed journeys
+  hasResult: false,
   selected: 0, // index of the journey shown on the map
   feed: null, // the last real-time status the planner reported
   checkedAt: 0,
@@ -402,6 +405,8 @@ function renderOption(option, index) {
 // `refresh` redraws after a live update: the journey the reader was looking at
 // stays selected (when it still exists) and the map does not jump.
 function renderResults(result, { refresh = false, arriveBy = false } = {}) {
+  state.hasResult = true;
+  state.resultRealtime = result.realtime ?? null;
   const results = el("results");
   results.innerHTML = "";
   if (!result.options.length) {
@@ -870,6 +875,8 @@ function clearIsoPoints() {
 
 function clearIsochrone() {
   isoLastRequestId += 1;
+  isoLastQuery = null;
+  isoResultRealtime = null;
   isoOriginMarker?.remove();
   isoOriginMarker = undefined;
   clearIsoPoints();
@@ -879,30 +886,38 @@ function clearIsochrone() {
 }
 
 let isoLastRequestId = 0;
+let isoLastQuery = null;
+let isoResultRealtime = null;
 
-async function runIsochrone(lat, lon) {
+async function runIsochrone(lat, lon, previousQuery) {
   if (!planner || !isoMap) return;
+  if (previousQuery && previousQuery !== isoLastQuery) return;
+  const requestId = ++isoLastRequestId;
+  if (!previousQuery) isoLastQuery = null;
   await ensureIsoMap();
-  const departureDate = new Date(el("iso-departure-input").value);
+  if (requestId !== isoLastRequestId) return;
+  const departureDate = previousQuery
+    ? new Date(previousQuery.departureAfter * 1000)
+    : new Date(el("iso-departure-input").value);
   if (Number.isNaN(departureDate.getTime())) {
     setIsoStatus("Pick a valid departure date/time.", true);
     return;
   }
-  const maxDurationSeconds = Number(el("iso-duration-input").value);
-  const maxWalkMeters = Number(el("iso-max-walk-input").value);
+  const maxDurationSeconds = previousQuery?.maxDurationSeconds ?? Number(el("iso-duration-input").value);
+  const maxWalkMeters = previousQuery?.maxWalkMeters ?? Number(el("iso-max-walk-input").value);
   if (!Number.isFinite(maxWalkMeters) || maxWalkMeters < 0) {
     setIsoStatus("Max walking distance must be a non-negative number.", true);
     return;
   }
 
-  const requestId = ++isoLastRequestId;
   const maplibregl = await loadMaplibre();
+  if (requestId !== isoLastRequestId) return;
   isoOriginMarker?.remove();
   isoOriginMarker = new maplibregl.Marker({ color: "#0f6b4c" })
     .setLngLat([lon, lat])
     .addTo(isoMap);
   isoOriginMarker.getElement().style.pointerEvents = "none";
-  clearIsoPoints();
+  if (!previousQuery) clearIsoPoints();
 
   const startedAt = performance.now();
   setIsoStatus("Loading connections and scanning the selected networks…");
@@ -916,18 +931,14 @@ async function runIsochrone(lat, lon) {
           : "Scanning reachable regions…",
       );
     };
-    const result = await planner.request(
-      "isochrone",
-      {
-        origin: { lat, lon },
-        departureAfter,
-        maxDurationSeconds,
-        maxWalkMeters,
-        sourceIds: activeSources("iso-source-list").map((source) => source.id),
-      },
-      onProgress,
-    );
+    const query = previousQuery ?? {
+      origin: { lat, lon }, departureAfter, maxDurationSeconds, maxWalkMeters,
+      sourceIds: activeSources("iso-source-list").map((source) => source.id),
+    };
+    isoLastQuery = query;
+    const result = await planner.request("isochrone", query, onProgress);
     if (requestId !== isoLastRequestId) return; // superseded by a later click
+    isoResultRealtime = result.realtime;
 
     const features = result.points.map((point) => ({
       type: "Feature",
@@ -942,6 +953,7 @@ async function runIsochrone(lat, lon) {
     isoMap
       .getSource("iso-points")
       .setData({ type: "FeatureCollection", features });
+    state.hasResult = true;
     renderIsoLegend(maxDurationSeconds);
     setIsoStatus("Building the isochrone surface…");
     try {
@@ -962,13 +974,20 @@ async function runIsochrone(lat, lon) {
       return;
     }
     const elapsed = Math.round(performance.now() - startedAt);
+    const scheduledNote = result.realtime?.some((s) => s.supported && !s.loaded)
+      ? " Scheduled times; real-time updates pending." : "";
     setIsoStatus(
-      `${result.noAccess ? "Walking area only; no stop is within walking range. " : ""}Reached ${result.points.length.toLocaleString()} stop(s) within ${Math.round(maxDurationSeconds / 60)} min, scanning ${result.scanned.toLocaleString()} connections across ${result.pages} pages in ${elapsed} ms.`,
+      `${result.noAccess ? "Walking area only; no stop is within walking range. " : ""}Reached ${result.points.length.toLocaleString()} stop(s) within ${Math.round(maxDurationSeconds / 60)} min, scanning ${result.scanned.toLocaleString()} connections across ${result.pages} pages in ${elapsed} ms.${scheduledNote}`,
     );
   } catch (error) {
     if (requestId !== isoLastRequestId) return;
     console.error(error);
     setIsoStatus(`Isochrone failed: ${error.message}`, true);
+  } finally {
+    if (requestId === isoLastRequestId && state.hasResult && !state.feed?.loaded) {
+      if (state.watcher) state.watcher.pollNow();
+      else startWatching({ immediate: true });
+    }
   }
 }
 
@@ -1043,18 +1062,14 @@ async function init() {
     setStatus("Discovering sources…");
     state.sources = await planner.request("init", {
       dataUrl: resolveDataUrl(dataUrl, window.location.href, document.baseURI),
+      realtime: false,
     });
     if (state.sources.length === 0) {
       throw new Error("no source could be loaded");
     }
-    // The planner loaded real-time data while starting; read its status and
-    // keep checking.
-    try {
-      state.feed = summarizeFeeds(await planner.refreshRealtime());
-      state.checkedAt = Date.now();
-    } catch (error) {
-      console.warn("Real-time feed unavailable:", error);
-    }
+    // This only reads manifest/feed metadata. Prioritize the first search's
+    // timetable pages; start the feed after that result.
+    state.feed = summarizeFeeds(await planner.getRealtimeStatus());
     if (state.feed?.supported) {
       showLive("live");
       startWatching();
@@ -1196,6 +1211,7 @@ el("journey-form").addEventListener("submit", async (event) => {
   const startedAt = performance.now();
   el("results").innerHTML = "";
   state.lastQuery = null;
+  state.resultRealtime = null;
   clearRouteLines();
   try {
     const seconds = Math.floor(departureDate.getTime() / 1000);
@@ -1269,6 +1285,10 @@ el("journey-form").addEventListener("submit", async (event) => {
     journeyRunning = false;
     planButton.disabled = false;
     if (livePending) refreshJourneys();
+    if (state.lastQuery && !state.feed?.loaded) {
+      if (state.watcher) state.watcher.pollNow();
+      else startWatching({ immediate: true });
+    }
   }
 });
 
@@ -1284,39 +1304,34 @@ const clockFormat = new Intl.DateTimeFormat("en-GB", {
 });
 const formatClock = (millis) => clockFormat.format(new Date(millis));
 
-/** One status for all sources: their counts added up. */
-function summarizeFeeds(statuses) {
-  const live = statuses.filter((status) => status.supported);
-  if (!live.length) return { supported: false, changed: false };
-  return {
-    supported: true,
-    changed: live.some((status) => status.changed),
-    timestamp: Math.max(...live.map((status) => status.timestamp)),
-    delayed: live.reduce((sum, status) => sum + status.delayed, 0),
-    canceled: live.reduce((sum, status) => sum + status.canceled, 0),
-  };
-}
-
 // kind: live | stale | off
 function showLive(kind, flash = false) {
   const strip = el("live-status");
   strip.hidden = false;
-  strip.classList.toggle("is-live", kind === "live");
+  const scheduled = state.resultRealtime?.some((s) => s.supported && !s.loaded)
+    ?? !state.feed?.loaded;
+  strip.classList.toggle("is-live", kind === "live" && !scheduled && Boolean(state.feed?.loaded));
   strip.classList.toggle("is-stale", kind === "stale");
   const feed = state.feed;
   const parts = [
-    feed?.supported
+    !scheduled && feed?.loaded
       ? `Real-time feed of ${formatClock(feed.timestamp * 1000)} · ${feed.delayed} delayed and ${feed.canceled} canceled trips`
-      : "",
+      : feed?.loaded ? "Scheduled journey times · applying real-time updates"
+        : feed?.supported ? "Scheduled timetable · real-time data has not loaded"
+          : "Scheduled timetable · no real-time feed",
   ];
   if (kind === "stale")
-    parts.push("could not reach the feed, showing the last data");
+    parts.push(feed?.loaded
+      ? "could not reach the feed, showing the last data"
+      : "could not reach the feed, showing scheduled times");
   else if (kind === "off") parts.push("automatic updates are off");
   else {
     if (state.checkedAt) parts.push(`checked ${formatClock(state.checkedAt)}`);
     if (state.updatedAt)
       parts.push(`journeys updated ${formatClock(state.updatedAt)}`);
-    parts.push("checking when a new copy is due");
+    parts.push(!feed?.loaded && !state.hasResult
+      ? "real-time updates will follow the first search"
+      : "checking when a new copy is due");
   }
   el("live-text").textContent = parts.filter(Boolean).join(" · ");
   if (flash) {
@@ -1356,19 +1371,23 @@ function startWatching({ immediate = false } = {}) {
   stopWatching();
   if (!el("live-toggle").checked || document.hidden || !state.feed?.supported)
     return;
+  if (!state.feed.loaded && !state.hasResult) return;
   const watcher = planner.watchRealtime({
     intervalMs: LIVE_INTERVAL_MS,
     immediate,
+    background: true,
   });
   watcher.addEventListener("poll", (event) => {
     state.feed = summarizeFeeds(event.detail);
     state.checkedAt = Date.now();
     showLive("live");
     trains.refreshBoard();
-  });
-  watcher.addEventListener("update", () => {
-    refreshJourneys();
-    trains.refresh();
+    if (event.detail.some((status) => status.changed) || needsRealtime(state.resultRealtime, event.detail)) {
+      refreshJourneys();
+      trains.refresh();
+    }
+    if (isoLastQuery && needsRealtime(isoResultRealtime, event.detail))
+      runIsochrone(isoLastQuery.origin.lat, isoLastQuery.origin.lon, isoLastQuery);
   });
   watcher.addEventListener("error", () => showLive("stale"));
   state.watcher = watcher;
@@ -1393,9 +1412,11 @@ el("live-now").addEventListener("click", async () => {
   const button = el("live-now");
   button.disabled = true;
   try {
-    state.feed = summarizeFeeds(await planner.refreshRealtime());
+    state.feed = summarizeFeeds(await planner.refreshRealtime({ background: true }));
     state.checkedAt = Date.now();
     await refreshJourneys();
+    if (isoLastQuery)
+      await runIsochrone(isoLastQuery.origin.lat, isoLastQuery.origin.lon, isoLastQuery);
     trains.refresh();
     showLive(state.watcher ? "live" : "off");
   } catch (error) {

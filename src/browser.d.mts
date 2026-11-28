@@ -11,6 +11,7 @@ export class PlannerClient implements PlannerRequests, IrailApi, RealtimeApi {
   disturbances: IrailApi["disturbances"];
   occupancyFeedback: IrailApi["occupancyFeedback"];
   refreshRealtime: RealtimeApi["refreshRealtime"];
+  getRealtimeStatus: RealtimeApi["getRealtimeStatus"];
   watchRealtime: RealtimeApi["watchRealtime"];
   close(): void;
 }

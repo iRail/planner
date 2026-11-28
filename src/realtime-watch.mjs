@@ -108,16 +108,28 @@ export const realtimeMethods = {
    * Fetch the real-time feed(s) of the timetable now and apply them to every
    * later search. Resolves to one status per source, with `changed` telling
    * whether the feed differs from the last fetch.
+   * With background true, network I/O runs outside the planning queue and the
+   * completed snapshot is installed between searches. Awaiting still waits
+   * until the update has been applied.
    */
-  refreshRealtime() {
-    return this.request("realtime", {});
+  refreshRealtime({ background = false } = {}) {
+    if (!background) return this.request("realtime", {});
+    return this.request("realtime:prepare", {}).then((prepared) =>
+      this.request("realtime:apply", prepared),
+    );
+  },
+  /** Read feed availability and the last applied snapshot without HTTP. */
+  getRealtimeStatus() {
+    return this.request("realtime-status", {});
   },
   /**
    * Poll the real-time feed, timed to when it is published (every 30 seconds
    * when it gives no timing), and emit `update` when it changes. Call `.stop()` on the result to end polling.
    */
   watchRealtime(options) {
-    return new RealtimeWatcher(() => this.refreshRealtime(), options).start(
+    return new RealtimeWatcher(() => this.refreshRealtime({
+      background: options?.background ?? false,
+    }), options).start(
       options,
     );
   },
