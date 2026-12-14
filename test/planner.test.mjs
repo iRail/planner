@@ -837,7 +837,7 @@ test("planIsochrone rejects an out-of-range duration or walking limit before loa
     /duration/,
   );
   await assert.rejects(
-    empty.planIsochrone({ ...base, maxDurationSeconds: 4 * 3600 }),
+    empty.planIsochrone({ ...base, maxDurationSeconds: 6 * 3600 + 1 }),
     /duration/,
   );
   await assert.rejects(

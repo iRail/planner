@@ -397,24 +397,26 @@ footer code {
 .legend {
   display: flex;
   align-items: center;
-  gap: 10px;
+  flex-wrap: wrap;
+  gap: 6px 14px;
   margin: 12px 0 4px;
   font-size: 0.8rem;
   color: var(--muted);
 }
-.legend-gradient {
-  flex: 1;
-  height: 10px;
-  border-radius: 5px;
-  border: 1px solid var(--border);
-  background: linear-gradient(
-    to right,
-    #08306b,
-    #2171b5,
-    #6baed6,
-    #9ecae1,
-    #c6dbef
-  );
+.legend-band {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--text);
+  font-variant-numeric: tabular-nums;
+}
+.legend-swatch {
+  width: 14px;
+  height: 14px;
+  border-radius: 3px;
+}
+.iso-stops-toggle {
+  margin: 0 0 16px;
 }
 .maplibregl-popup-content {
   color: #1a1a1a;

@@ -447,21 +447,71 @@ function setIsoStatus(message, isError = false) {
   element.classList.toggle("error", isError);
 }
 
-// Sequential single-hue scale (ColorBrewer Blues, reversed): dark and
-// saturated for a short travel time, fading to pale as it grows.
-const ISO_COLOR_STOPS = ["#08306b", "#2171b5", "#6baed6", "#9ecae1", "#c6dbef"];
+// Five travel-time bands, dark (close) to light (far): one orange-red hue
+// stepped in OKLCH lightness (0.36 → 0.745, h 33°). Warm so it stands apart
+// from the blue water and green parks of the base map; validated as an ordinal
+// ramp (monotone lightness, visible steps, lightest 2.1:1 on map land).
+const ISO_COLORS = ["#731301", "#a12002", "#cc3719", "#ee583b", "#ff836a"];
+// Band limits in minutes for each maximum travel time: nice round values,
+// short bands near the origin, the last one at the maximum.
+const ISO_BANDS = {
+  15: [3, 6, 9, 12, 15],
+  30: [5, 10, 15, 20, 30],
+  45: [10, 15, 20, 30, 45],
+  60: [10, 15, 30, 45, 60],
+  90: [15, 30, 45, 60, 90],
+  120: [15, 30, 60, 90, 120],
+  150: [15, 30, 60, 90, 150],
+  180: [30, 60, 90, 120, 180],
+  240: [30, 60, 120, 180, 240],
+  300: [60, 120, 180, 240, 300],
+  360: [60, 120, 180, 240, 360],
+};
+// The base map is drawn again over the opaque bands at this opacity, so
+// streets and names stay readable and every band keeps its own color.
+const ISO_MAP_OVERLAY = 0.2;
+const MAP_LAND = "#f2efe9";
+
+function isoBands(maxDurationSeconds) {
+  const minutes = Math.round(maxDurationSeconds / 60);
+  const limits = ISO_BANDS[minutes] ??
+    [0.125, 0.25, 0.5, 0.75, 1].map((f) => Math.max(1, Math.round(f * minutes)));
+  return limits.map((limit, i) => ({ seconds: limit * 60, minutes: limit, color: ISO_COLORS[i] }));
+}
+
+// The color a band shows on land, under the translucent map overlay.
+const onMap = (color) => {
+  const [a, b] = [hexToRgb(color), hexToRgb(MAP_LAND)];
+  return rgbToHex(a.map((v, i) => v * (1 - ISO_MAP_OVERLAY) + b[i] * ISO_MAP_OVERLAY));
+};
 
 function renderIsoLegend(maxDurationSeconds) {
   const legend = el("iso-legend");
   legend.innerHTML = "";
-  const min = document.createElement("span");
-  min.textContent = "0 min (dark = closer)";
-  const bar = document.createElement("span");
-  bar.className = "legend-gradient";
-  const max = document.createElement("span");
-  max.textContent = `${Math.round(maxDurationSeconds / 60)} min`;
-  legend.append(min, bar, max);
+  const title = document.createElement("span");
+  title.textContent = "Travel time:";
+  legend.append(title);
+  let previous = 0;
+  for (const band of isoBands(maxDurationSeconds)) {
+    const item = document.createElement("span");
+    item.className = "legend-band";
+    const swatch = document.createElement("span");
+    swatch.className = "legend-swatch";
+    swatch.style.backgroundColor = onMap(band.color);
+    swatch.setAttribute("aria-hidden", "true");
+    item.append(swatch, `${previous}–${band.minutes} min`);
+    legend.append(item);
+    previous = band.minutes;
+  }
 }
+
+el("iso-show-stops").addEventListener("change", (event) => {
+  isoMap?.setLayoutProperty(
+    "iso-points",
+    "visibility",
+    event.target.checked ? "visible" : "none",
+  );
+});
 
 // Both tabs share a single map-library download.
 let maplibreLoading;
@@ -518,19 +568,6 @@ function rgbToHex([r, g, b]) {
       .join("")
   );
 }
-// Same dark(close)-to-light(far) scale as the point layer and legend,
-// sampled at an arbitrary fraction of the max travel time.
-function isoColorAt(fraction) {
-  fraction = Math.min(1, Math.max(0, fraction));
-  const scaled = fraction * (ISO_COLOR_STOPS.length - 1);
-  const i = Math.min(ISO_COLOR_STOPS.length - 2, Math.floor(scaled));
-  const t = scaled - i;
-  const a = hexToRgb(ISO_COLOR_STOPS[i]);
-  const b = hexToRgb(ISO_COLOR_STOPS[i + 1]);
-  return rgbToHex(a.map((v, idx) => v + (b[idx] - v) * t));
-}
-
-const ISO_SURFACE_BANDS = 7;
 
 /**
  * Builds a filled, contoured isochrone surface — like a classic
@@ -559,17 +596,15 @@ async function buildIsoSurface(
     latMax - (y / (rows - 1)) * (latMax - latMin),
   ];
 
+  // Widest band first: each nearer band is drawn over it, opaque, so every
+  // point shows exactly its own band's color.
   const features = [];
-  for (let band = ISO_SURFACE_BANDS; band >= 1; band -= 1) {
-    const threshold = (band / ISO_SURFACE_BANDS) * maxDurationSeconds;
+  for (const { seconds: threshold, color } of isoBands(maxDurationSeconds).reverse()) {
     const polygon = generator.contour(negated, -threshold);
     if (polygon.coordinates.length)
       features.push({
         type: "Feature",
-        properties: {
-          threshold,
-          color: isoColorAt(threshold / maxDurationSeconds),
-        },
+        properties: { threshold, color },
         geometry: {
           type: "MultiPolygon",
           coordinates: polygon.coordinates.map((polygonRings) =>
@@ -581,10 +616,7 @@ async function buildIsoSurface(
     if (walkingMeters > 0)
       features.push({
         type: "Feature",
-        properties: {
-          threshold,
-          color: isoColorAt(threshold / maxDurationSeconds),
-        },
+        properties: { threshold, color },
         geometry: {
           type: "Polygon",
           coordinates: [walkingRing(origin, walkingMeters)],
@@ -820,10 +852,13 @@ async function initializeIsoMap() {
         id: "iso-surface",
         type: "fill",
         source: "iso-surface",
-        paint: {
-          "fill-color": ["get", "color"],
-          "fill-opacity": 0.68,
-        },
+        paint: { "fill-color": ["get", "color"] },
+      });
+      isoMap.addLayer({
+        id: "iso-map-overlay",
+        type: "raster",
+        source: "basemap",
+        paint: { "raster-opacity": ISO_MAP_OVERLAY },
       });
       isoMap.addSource("iso-points", {
         type: "geojson",
@@ -833,6 +868,7 @@ async function initializeIsoMap() {
         id: "iso-points",
         type: "circle",
         source: "iso-points",
+        layout: { visibility: el("iso-show-stops").checked ? "visible" : "none" },
         paint: {
           "circle-radius": 2,
           "circle-color": ["get", "networkColor"],
@@ -1131,7 +1167,8 @@ async function init() {
       `${state.sources.length} source(s) · ${totalStops.toLocaleString()} stops total. ` +
       `Journeys use all selected networks, with walking at the start, between rides, and at the end.`;
     el("iso-footer").textContent =
-      `The colored surface interpolates travel time between reachable stops (dots) — a smoothed ` +
+      `The colored surface interpolates travel time between reached stops (show them as dots, ` +
+      `colored by network, with the checkbox above) — a smoothed ` +
       `estimate, not a measured walking catchment. Loads the map library, contouring library and ` +
       `OpenStreetMap tiles from a CDN on first use.`;
 

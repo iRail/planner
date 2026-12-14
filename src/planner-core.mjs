@@ -634,9 +634,9 @@ export function createPlanner(
     if (
       !Number.isFinite(maxDurationSeconds) ||
       maxDurationSeconds < 60 ||
-      maxDurationSeconds > 3 * 3600
+      maxDurationSeconds > 6 * 3600
     )
-      throw new Error("Invalid isochrone duration (1–180 minutes)");
+      throw new Error("Invalid isochrone duration (1–360 minutes)");
     const to = departureAfter + maxDurationSeconds;
     const network = ensureNetwork(sources, maxWalkMeters);
     network.regionIndex = buildRegionIndex(

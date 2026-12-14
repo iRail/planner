@@ -118,7 +118,7 @@ at or after) or `arrivalBefore` (arrive at or before; see below), as UTC epoch s
 `maxWalkMeters` defaults to 1000 in `plan`/`isochrone` and must be between 0 and 5000. Low-level `request` calls must supply it explicitly.
 
 Isochrone queries use a coordinate `origin`, `departureAfter`, `maxWalkMeters`
-and `maxDurationSeconds` between 60 and 10800:
+and `maxDurationSeconds` between 60 and 21600 (six hours):
 
 ```js
 const surface = await planner.isochrone({

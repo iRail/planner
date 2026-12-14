@@ -35,6 +35,13 @@ selected journey, and is hidden on screens narrower than 900 px. With one networ
 plan by train only (`maxWalkMeters: 0`), like the iRail API; the isochrone tab keeps its walking
 setting (default 120 minutes of travel).
 
+The analysis tab draws five travel-time bands, dark (close) to light (far), in one red-orange
+hue stepped in OKLCH lightness: 15/30/60/90/120 min for the default 120 min, and nice round
+limits for each other maximum (15 to 360 min, `ISO_BANDS` in `main.mjs`). The bands are opaque,
+with the base map drawn over them at 20% so streets and names stay readable; the legend shows the
+resulting colors. Reached stops, colored by network, are hidden unless **Show reached stops** is
+checked.
+
 ## Network combinations
 
 Next to the NMBS default, the page links two feed indexes in `public/networks/`, built from the

@@ -10,6 +10,12 @@ need stability.
   none. A feed that cannot be read no longer fails the poll for every source:
   its status carries `error` and keeps its last data; the poll rejects only
   when all feeds fail.
+- Isochrones may now span up to six hours (`maxDurationSeconds` up to 21600).
+- Playground analysis tab: five travel-time bands (15/30/60/90/120 min by
+  default, recalibrated for every maximum from 15 to 360 min) in one
+  red-orange hue, dark for close and light for far, drawn opaque under a light
+  copy of the map; a discrete legend; reached stops, colored by network, are
+  now optional and off by default.
 - `liveboard` and `vehicle` without a `sourceId` look up a station or trip
   the first source does not know in the other loaded sources, so the
   playground's trip and station panels work for every network.

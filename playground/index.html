@@ -228,8 +228,18 @@
               <option value="3600">60 min</option>
               <option value="5400">90 min</option>
               <option value="7200" selected>120 min</option>
+              <option value="9000">150 min</option>
+              <option value="10800">180 min</option>
+              <option value="14400">240 min</option>
+              <option value="18000">300 min</option>
+              <option value="21600">360 min</option>
             </select>
           </div>
+
+          <label class="source-toggle iso-stops-toggle">
+            <input type="checkbox" id="iso-show-stops" />
+            Show reached stops, colored by network
+          </label>
 
           <details class="advanced">
             <summary>Advanced</summary>
@@ -343,7 +353,7 @@ client.close();</code></pre>
               <td><code>await planner.isochrone(query, onProgress?)</code></td>
               <td>
                 Uses a coordinate origin and
-                <code>maxDurationSeconds</code> (60–10800). Returns reachable
+                <code>maxDurationSeconds</code> (60–21600). Returns reachable
                 stop points and travel durations.
               </td>
             </tr>
