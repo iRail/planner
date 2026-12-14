@@ -40,16 +40,23 @@ setting (default 120 minutes of travel).
 Next to the NMBS default, the page links two feed indexes in `public/networks/`, built from the
 [Belgian multimodal CDN](https://irail.github.io/be-multi-modal-cdn/sources.json):
 
-- `?data=./networks/nmbs-stib-tec/`: NMBS + MIVB/STIB + TEC;
+- `?data=./networks/nmbs-stib-delijn-tec/`: NMBS + MIVB/STIB + De Lijn + TEC;
 - `?data=./networks/nmbs-eurostar/`: NMBS + Eurostar.
 
 With more than one network the route planner walks up to 500 m (straight line, 5 km/h) to, from
 and between stops; that is how a train connects to a metro, bus or Eurostar. The radius is under
-**Advanced**. Real-time data: NMBS and Eurostar come from their manifests. MIVB/STIB's
-trip updates from `https://data.gtfs.be/rt/stib/tripupdates.pb` (no key; its trip ids match the
-CDN's) are named in `sources.json`, but that server sends no CORS headers, so browsers cannot read
-it yet and MIVB/STIB stays scheduled (Node.js can). TEC's feed there uses prefixed ids
-(`gt:tec:…`, `gs:tec:…`) that do not match the CDN's trips, so it is left out. Open panels and the board
+**Advanced**. Real-time data:
+
+- NMBS and Eurostar: the feeds named in their manifests.
+- De Lijn and TEC: the Belgian Mobility Card open data API
+  (`api-management-discovery-production.azure-api.net/api/gtfs/feed/{delijn|tec}/rt/trip-update?format=protobuf`),
+  without a key and with CORS, but rate limited. Its ids are prefixed (`gt:delijn:…`, `gs:tec:…`),
+  which `tripIdTemplate`/`stopIdTemplate` in `sources.json` strip. Each poll is about 3 MB per operator.
+- MIVB/STIB: that API has no keyless STIB feed. `sources.json` names
+  `https://data.gtfs.be/rt/stib/tripupdates.pb` (no key; ids match the CDN), but that server sends no
+  CORS headers, so browsers cannot read it yet and MIVB/STIB stays scheduled (Node.js can).
+
+A feed that fails (rate limit, CORS) only affects its own network; the others keep updating. Open panels and the board
 are reloaded whenever the real-time feed changes.
 
 The build also generates a small, reproducible LC 2-alpha timetable with invented

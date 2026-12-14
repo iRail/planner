@@ -1,0 +1,52 @@
+{
+  "sources": [
+    {
+      "id": "nmbs",
+      "name": "NMBS/SNCB",
+      "manifest": "https://irail.github.io/iRail-cdn/manifest.jsonld"
+    },
+    {
+      "id": "stib-mivb",
+      "name": "MIVB/STIB",
+      "manifest": "https://irail.github.io/be-multi-modal-cdn/stib-mivb/manifest.jsonld",
+      "realtime": [
+        {
+          "@id": "https://data.gtfs.be/rt/stib/tripupdates.pb",
+          "@type": "GtfsRealtimeFeed",
+          "tripTemplate": "https://irail.github.io/be-multi-modal-cdn/id/be.stib-mivb/trips/{trip_id}",
+          "stopTemplate": "https://irail.github.io/be-multi-modal-cdn/id/be.stib-mivb/stops/{stop_id}"
+        }
+      ]
+    },
+    {
+      "id": "delijn",
+      "name": "De Lijn",
+      "manifest": "https://irail.github.io/be-multi-modal-cdn/delijn/manifest.jsonld",
+      "realtime": [
+        {
+          "@id": "https://api-management-discovery-production.azure-api.net/api/gtfs/feed/delijn/rt/trip-update?format=protobuf",
+          "@type": "GtfsRealtimeFeed",
+          "tripIdTemplate": "gt:delijn:{trip_id}",
+          "stopIdTemplate": "gs:delijn:{stop_id}",
+          "tripTemplate": "https://irail.github.io/be-multi-modal-cdn/id/be.delijn/trips/{trip_id}",
+          "stopTemplate": "https://irail.github.io/be-multi-modal-cdn/id/be.delijn/stops/{stop_id}"
+        }
+      ]
+    },
+    {
+      "id": "tec",
+      "name": "TEC",
+      "manifest": "https://irail.github.io/be-multi-modal-cdn/tec/manifest.jsonld",
+      "realtime": [
+        {
+          "@id": "https://api-management-discovery-production.azure-api.net/api/gtfs/feed/tec/rt/trip-update?format=protobuf",
+          "@type": "GtfsRealtimeFeed",
+          "tripIdTemplate": "gt:tec:{trip_id}",
+          "stopIdTemplate": "gs:tec:{stop_id}",
+          "tripTemplate": "https://irail.github.io/be-multi-modal-cdn/id/be.tec/trips/{trip_id}",
+          "stopTemplate": "https://irail.github.io/be-multi-modal-cdn/id/be.tec/stops/{stop_id}"
+        }
+      ]
+    }
+  ]
+}

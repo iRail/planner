@@ -10,7 +10,9 @@ need stability.
   none. A feed that cannot be read no longer fails the poll for every source:
   its status carries `error` and keeps its last data; the poll rejects only
   when all feeds fail.
-- Playground: presets for NMBS + MIVB/STIB + TEC and NMBS + Eurostar from the
+- GTFS Realtime feed entries accept `tripIdTemplate` and `stopIdTemplate` for
+  feeds that write prefixed ids (`gt:delijn:{trip_id}`).
+- Playground: presets for NMBS + MIVB/STIB + De Lijn + TEC and NMBS + Eurostar from the
   Belgian multimodal CDN, with 500 m straight-line walking between networks
   (adjustable under Advanced). The isochrone tab defaults to 120 minutes.
 - Add opt-in `refreshRealtime({ background: true })` and background watching,

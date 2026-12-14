@@ -163,7 +163,10 @@ to a timetable trip IRI; `stopTemplate` does the same for `stop_id`. Both are
 optional: without them, exact IRIs and unambiguous, percent-decoded final path
 or fragment components are matched. Leading zeros and publisher namespaces
 are preserved. Supply a template when local identifiers are ambiguous or the
-IRIs use a different naming scheme.
+IRIs use a different naming scheme. When a feed writes its ids with extra text
+around the GTFS id, `tripIdTemplate` and `stopIdTemplate` describe that form (for
+example `"gt:delijn:{trip_id}"`, `"gs:delijn:{stop_id}"`); the GTFS id is read
+out of it before the other templates apply, and ids of another form do not match.
 
 Stop updates match `stop_sequence` when provided, including updates without a
 `stop_id`, changed platforms and repeated visits to one station. Without a

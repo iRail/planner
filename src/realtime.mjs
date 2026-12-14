@@ -56,6 +56,10 @@ export function realtimeFeeds(manifest, manifestUrl) {
       url: resourceUrl(entry, manifestUrl),
       tripTemplate: entry.tripTemplate,
       ...(entry.stopTemplate ? { stopTemplate: entry.stopTemplate } : {}),
+      // How the feed writes a GTFS id, when it is not the bare id (for
+      // example `gt:delijn:{trip_id}`): the id is read back out of it.
+      ...(entry.tripIdTemplate ? { tripIdTemplate: entry.tripIdTemplate } : {}),
+      ...(entry.stopIdTemplate ? { stopIdTemplate: entry.stopIdTemplate } : {}),
     }));
 }
 
@@ -88,8 +92,12 @@ function stopIndexOf(source) {
   return stopIndexes.get(source);
 }
 
-function resolveIdentifier(index, id, template, variable, base) {
+function resolveIdentifier(index, id, template, variable, base, idTemplate) {
   if (id === undefined) return undefined;
+  if (idTemplate) {
+    id = idTemplate.fromUri(id)?.[variable];
+    if (id === undefined) return undefined;
+  }
   return template
     ? index.exact.get(new URL(template.fill({ [variable]: id }), base).href)
     : index.resolve(id);
@@ -136,6 +144,10 @@ export function buildRealtime(source, feeds) {
     const template = feed.tripTemplate ? uriTemplates(feed.tripTemplate) : null;
     const stopTemplate = feed.stopTemplate
       ? uriTemplates(feed.stopTemplate) : null;
+    const tripIdTemplate = feed.tripIdTemplate
+      ? uriTemplates(feed.tripIdTemplate) : null;
+    const stopIdTemplate = feed.stopIdTemplate
+      ? uriTemplates(feed.stopIdTemplate) : null;
     for (const update of decoded.updates) {
       stats.updates += 1;
       const canceled =
@@ -146,6 +158,7 @@ export function buildRealtime(source, feeds) {
         template,
         "trip_id",
         source.manifestUrl,
+        tripIdTemplate,
       );
       if (
         tripIdx === undefined ||
@@ -167,6 +180,7 @@ export function buildRealtime(source, feeds) {
           stopTemplate,
           "stop_id",
           source.manifestUrl,
+          stopIdTemplate,
         );
         const legacy = /^(\d+)(?:_(.+))?$/u.exec(stop.stopId ?? "");
         // Compatibility with old iRail manifests that name only stations,

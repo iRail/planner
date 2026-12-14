@@ -668,6 +668,49 @@ test("sources.json can name a source's feed; one unreadable feed does not hold b
   assert.equal((await planner.getRealtimeStatus())[0].loaded, true);
 });
 
+test("tripIdTemplate and stopIdTemplate read GTFS ids out of a feed's prefixed ids", async (t) => {
+  const prefixed = (update) => ({
+    ...update,
+    tripId: `gt:x:${update.tripId}`,
+    stops: update.stops.map((s) => ({ ...s, stopId: `gs:x:${s.stopId}` })),
+  });
+  const { planner, directory } = await setup(t, {
+    realtime: false,
+    feed: {
+      trips: [
+        prefixed(trip(0, {
+          stops: [
+            { ...stop(ORIGIN, [0, 0], undefined, 300), arrival: undefined },
+            stop(INTERCHANGE, [600, 700], 300),
+          ],
+        })),
+        trip(1, { stops: [] }),
+      ],
+    },
+  });
+  await writeFile(path.join(directory, "sources.json"), JSON.stringify({
+    sources: [{
+      id: "default",
+      manifest: "manifest.jsonld",
+      realtime: [{
+        "@id": "https://example.org/data/trip-updates.pb",
+        "@type": "GtfsRealtimeFeed",
+        tripIdTemplate: "gt:x:{trip_id}",
+        stopIdTemplate: "gs:x:{stop_id}",
+        tripTemplate: "https://example.org/trips/{trip_id}",
+        stopTemplate: "https://irail.be/id/be.sncb/stops/S{stop_id}",
+      }],
+    }],
+  }));
+  await planner.init();
+  const [status] = await planner.refreshRealtime();
+  assert.equal(status.matched, 1);
+  assert.equal(status.unmatched, 1, "an id without the prefix does not match");
+  const { options } = await journeys(planner, 0, 1);
+  assert.equal(options[0].legs[0].boardDelay, 300);
+  assert.equal(options[0].legs[0].alightDelay, 300);
+});
+
 test("realtime can be left off at init, and manifests without a feed say so", async (t) => {
   const { planner } = await setup(t, { feed: { trips: [lateTrip(300)] } });
   await planner.init("https://example.org/data/", { realtime: false });
