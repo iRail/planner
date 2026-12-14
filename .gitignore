@@ -1,6 +1,5 @@
 node_modules/
 dist/
 coverage/
-playground/public/data/
 *.tgz
 .DS_Store

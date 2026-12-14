@@ -1070,32 +1070,87 @@ function defaultDeparture(sources) {
 }
 
 // Pre-select a familiar pair when the sources name those stations (in Dutch,
-// French or English): Gent → London St Pancras with Eurostar, else Gent →
-// Liège. The two may come from different sources. Otherwise leave them empty.
+// French or English): Paris-Nord → Amsterdam-Centraal when Eurostar is
+// loaded, else Gent → Liège. Otherwise leave them empty.
+const DEFAULT_PAIRS = [
+  { sourceId: "eurostar", from: /^paris-nord$/i, to: /^amsterdam-centraal$/i },
+  {
+    from: /^(gent-sint-pieters|gand-saint-pierre|ghent-sint-pieters)$/i,
+    to: /^li[eè]ge-guillemins$/i,
+  },
+];
 function defaultEndpoints(sources) {
-  const find = (pattern) => {
+  const find = (pattern, sourceId) => {
     for (const source of sources) {
+      if (sourceId && source.id !== sourceId) continue;
       const stopIdx = source.stopFamily.searchable.find((idx) =>
         pattern.test(source.stops.name[idx] || ""),
       );
       if (stopIdx !== undefined) return { sourceId: source.id, stopIdx };
     }
   };
-  const origin = find(/^(gent-sint-pieters|gand-saint-pierre|ghent-sint-pieters)$/i);
-  const destination =
-    find(/^st-pancras-international$/i) ?? find(/^li[eè]ge-guillemins$/i);
-  return origin && destination ? [origin, destination] : null;
+  for (const pair of DEFAULT_PAIRS) {
+    const origin = find(pair.from, pair.sourceId);
+    const destination = find(pair.to, pair.sourceId);
+    if (origin && destination) return [origin, destination];
+  }
+  return null;
+}
+
+// The timetable picker: presets load at once (as `?data=`, or no parameter
+// for the build default); "Your own URL…" shows an editable URL field.
+function setupDataPicker() {
+  const choice = el("data-choice");
+  const field = el("data-url-field");
+  const input = el("data-url");
+  const load = el("data-load");
+  // Without the page's own `?data=`, which resolveDataUrl would prefer.
+  const page = new URL(document.baseURI);
+  page.search = page.hash = "";
+  const resolve = (value) => {
+    try {
+      return resolveDataUrl(value || dataUrl, page.href, page.href);
+    } catch {
+      return null;
+    }
+  };
+  const showCustom = (custom) => {
+    field.hidden = load.hidden = !custom;
+    input.required = custom;
+  };
+  let current = null;
+  try {
+    current = resolveDataUrl(dataUrl, window.location.href, document.baseURI);
+  } catch {
+    current = new URL(window.location.href).searchParams.get("data");
+  }
+  const preset = [...choice.options].find(
+    (option) => option.value !== "custom" && resolve(option.value) === current,
+  );
+  choice.value = preset ? preset.value : "custom";
+  input.value = current ?? "";
+  showCustom(!preset);
+  choice.addEventListener("change", () => {
+    if (choice.value === "custom") {
+      showCustom(true);
+      input.focus();
+      input.select();
+      return;
+    }
+    // Preset values are plain relative paths: keep the link readable.
+    const url = new URL(window.location.href);
+    url.hash = "";
+    url.searchParams.delete("data");
+    const rest = url.searchParams.toString();
+    url.search = [choice.value && `data=${choice.value}`, rest].filter(Boolean).join("&");
+    window.location.assign(url);
+  });
 }
 
 async function init() {
+  setupDataPicker();
   try {
     planner = new PlannerClient(createPlannerWorker());
-    const configuredUrl = resolveDataUrl(
-      dataUrl,
-      window.location.href,
-      document.baseURI,
-    );
-    el("data-url").value = configuredUrl;
     setStatus("Discovering sources…");
     state.sources = await planner.request("init", {
       dataUrl: resolveDataUrl(dataUrl, window.location.href, document.baseURI),
@@ -1182,22 +1237,11 @@ async function init() {
       syncRouteMarkers();
     });
 
-    const example = state.sources.find(
-      (source) => source.manifest.releaseId === "illustrative-20261108",
-    );
-    // The bundled sample is a fixed day; real feeds start at the current time,
-    // clamped into their published coverage.
-    const initialTime = example
-      ? new Date(example.manifest.coverageStart)
-      : defaultDeparture(state.sources);
+    // The current time, clamped into the feeds' published coverage.
+    const initialTime = defaultDeparture(state.sources);
     el("departure-input").value = toLocalDateTimeValue(initialTime);
     el("iso-departure-input").value = toLocalDateTimeValue(initialTime);
-    const endpoints = example
-      ? [
-          { sourceId: example.id, stopIdx: 0 },
-          { sourceId: example.id, stopIdx: 3 },
-        ]
-      : defaultEndpoints(state.sources);
+    const endpoints = defaultEndpoints(state.sources);
     if (endpoints) {
       [state.origin, state.destination] = endpoints;
       origin.setByValue(state.origin);

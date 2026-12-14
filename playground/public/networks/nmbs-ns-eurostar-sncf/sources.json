@@ -1,0 +1,24 @@
+{
+  "sources": [
+    {
+      "id": "nmbs",
+      "name": "NMBS/SNCB",
+      "manifest": "https://irail.github.io/iRail-cdn/manifest.jsonld"
+    },
+    {
+      "id": "nl-rail",
+      "name": "NS and Dutch regional rail",
+      "manifest": "https://irail.github.io/traindown-pebble/nl-rail/manifest.jsonld"
+    },
+    {
+      "id": "eurostar",
+      "name": "Eurostar",
+      "manifest": "https://irail.github.io/be-multi-modal-cdn/eurostar/manifest.jsonld"
+    },
+    {
+      "id": "fr-sncf",
+      "name": "SNCF",
+      "manifest": "https://irail.github.io/traindown-pebble/fr-sncf/manifest.jsonld"
+    }
+  ]
+}

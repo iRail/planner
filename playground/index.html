@@ -33,22 +33,30 @@
         ><a href="./irail.html">iRail API comparison</a><a href="https://github.com/iRail/planner">Source on GitHub</a>
       </nav>
       <section class="panel" id="playground" aria-label="Timetable selection">
-        <form class="data-form" method="get">
-          <div class="field">
-            <label for="data-url">Timetable URL</label
+        <form class="data-form" method="get" id="data-form">
+          <div class="field data-choice-field">
+            <label for="data-choice">Timetable</label>
+            <select id="data-choice" aria-describedby="data-note">
+              <option value="">NMBS/SNCB (iRail CDN)</option>
+              <option value="./networks/nmbs-stib-delijn-tec/">
+                NMBS + MIVB/STIB + De Lijn + TEC
+              </option>
+              <option value="./networks/nmbs-ns-eurostar-sncf/">
+                NMBS + NS + Eurostar + SNCF
+              </option>
+              <option value="custom">Your own URL…</option>
+            </select>
+          </div>
+          <div class="field" id="data-url-field" hidden>
+            <label for="data-url">Manifest or directory URL</label
             ><input
               id="data-url"
               name="data"
               type="url"
-              required
-              aria-describedby="data-note"
+              placeholder="https://publisher.example/manifest.jsonld"
             />
           </div>
-          <button type="submit">Load timetable</button>
-          <a href="./">NMBS/SNCB (iRail CDN)</a>
-          <a href="?data=./networks/nmbs-stib-delijn-tec/">NMBS + MIVB/STIB + De Lijn + TEC</a>
-          <a href="?data=./networks/nmbs-eurostar/">NMBS + Eurostar</a>
-          <a href="?data=./data/">Illustrative sample</a>
+          <button type="submit" id="data-load" hidden>Load timetable</button>
         </form>
         <p class="data-note" id="data-note">
           By default the playground loads the
@@ -62,11 +70,14 @@
             >Belgian multimodal CDN</a
           >
           feeds of MIVB/STIB, De Lijn and TEC (real-time for De Lijn and TEC
-          from the Belgian Mobility Card open data API), or Eurostar (with its own
-          GTFS Realtime feed); journeys change between networks by walking up to 500&nbsp;m
-          in a straight line between stops. Enter your own LC alpha manifest URL to try
-          another publisher, or load the sample, which uses invented services
-          on 8 November 2026 and is not a real timetable.
+          from the Belgian Mobility Card open data API), or the Dutch and French
+          rail feeds of
+          <a href="https://irail.github.io/traindown-pebble/sources.json"
+            >traindown-pebble</a
+          >
+          with Eurostar, for trips like Paris → Amsterdam; journeys change between networks by walking up to 500&nbsp;m
+          in a straight line between stops. Choose <em>Your own URL…</em> to try
+          another publisher's LC alpha manifest.
         </p>
       </section>
 

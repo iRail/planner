@@ -584,11 +584,11 @@ read more fields.
 The playground loads the iRail CDN's live LC 2.0-alpha timetable
 (`https://irail.github.io/iRail-cdn/manifest.jsonld`, NMBS/SNCB open data, scheduled
 service plus its GTFS Realtime feed) by default. It starts at the current time, clamped to the feed's
-coverage, with Gent-Sint-Pieters → Liège-Guillemins preselected. Override it with
-the timetable URL form, `?data=https://publisher.example/manifest.jsonld`, or a
-build-time `VITE_DATA_URL`. A small **illustrative timetable for 8 November 2026**,
-with invented services between Belgian stations, is generated during the build and
-available at `?data=./data/`; it is not a real timetable. Maps and contours load MapLibre, d3-contour and OpenStreetMap
+coverage, with Gent-Sint-Pieters → Liège-Guillemins preselected. The **Timetable**
+dropdown also offers NMBS + MIVB/STIB + De Lijn + TEC and NMBS + NS + Eurostar + SNCF
+(Paris-Nord → Amsterdam-Centraal preselected). Override it with **Your own URL…**,
+`?data=https://publisher.example/manifest.jsonld`, or a
+build-time `VITE_DATA_URL`. Maps and contours load MapLibre, d3-contour and OpenStreetMap
 resources on demand; Arrow and routing dependencies are bundled locally.
 
 The playground has a second page, `irail.html`, styled like irail.be. It plans each

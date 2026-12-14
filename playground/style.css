@@ -473,6 +473,21 @@ a {
 .data-form input {
   width: 100%;
 }
+.data-form select {
+  width: 100%;
+  padding: 10px 12px;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: var(--bg);
+  color: var(--text);
+  font-size: 0.95rem;
+}
+.data-form .data-choice-field {
+  flex: 0 1 22rem;
+}
+.data-form [hidden] {
+  display: none;
+}
 .data-form button {
   margin: 0;
   padding: 10px 14px;

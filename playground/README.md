@@ -44,17 +44,22 @@ checked.
 
 ## Network combinations
 
-Next to the NMBS default, the page links two feed indexes in `public/networks/`, built from the
-[Belgian multimodal CDN](https://irail.github.io/be-multi-modal-cdn/sources.json):
+The **Timetable** dropdown offers the NMBS default and two feed indexes in `public/networks/`, built
+from the [Belgian multimodal CDN](https://irail.github.io/be-multi-modal-cdn/sources.json) and
+[traindown-pebble](https://irail.github.io/traindown-pebble/sources.json):
 
 - `?data=./networks/nmbs-stib-delijn-tec/`: NMBS + MIVB/STIB + De Lijn + TEC;
-- `?data=./networks/nmbs-eurostar/`: NMBS + Eurostar.
+- `?data=./networks/nmbs-ns-eurostar-sncf/`: NMBS + NS (and Dutch regional rail) + Eurostar + SNCF,
+  with Paris-Nord → Amsterdam-Centraal preselected.
 
 With more than one network the route planner walks up to 500 m (straight line, 5 km/h) to, from
 and between stops; that is how a train connects to a metro, bus or Eurostar. The radius is under
 **Advanced**. Real-time data:
 
-- NMBS and Eurostar: the feeds named in their manifests.
+- NMBS, Eurostar, NS and SNCF: the feeds named in their manifests. The Dutch feed
+  (`gtfs.ovapi.nl`) sends no CORS headers, so browsers cannot read it and Dutch trains stay scheduled.
+  SNCF's feed marks its updates `ADDED` under shortened trip ids (`OCESN5300F` for the timetable's
+  `OCESN5300F1187_F:OUI:…`), so they match no scheduled trip and are not applied.
 - De Lijn and TEC: the Belgian Mobility Card open data API
   (`api-management-discovery-production.azure-api.net/api/gtfs/feed/{delijn|tec}/rt/trip-update?format=protobuf`),
   without a key and with CORS, but rate limited. Its ids are prefixed (`gt:delijn:…`, `gs:tec:…`),
@@ -66,11 +71,7 @@ and between stops; that is how a train connects to a metro, bus or Eurostar. The
 A feed that fails (rate limit, CORS) only affects its own network; the others keep updating. Open panels and the board
 are reloaded whenever the real-time feed changes.
 
-The build also generates a small, reproducible LC 2-alpha timetable with invented
-services between Belgian stations on **8 November 2026**, served at `?data=./data/`.
-It is illustrative and must not be used to plan real travel.
-
-Enter a publisher's absolute manifest URL in the page, use
+Choose **Your own URL…** in the page's **Timetable** dropdown and enter a publisher's absolute manifest URL, use
 `?data=https://publisher.example/manifest.jsonld`, or set `VITE_DATA_URL` before
 building. For GitHub Actions, the optional `PLANNER_DATA_URL` repository variable
 sets the build default. An empty value uses the iRail CDN default. Publishers must
