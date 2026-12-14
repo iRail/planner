@@ -280,3 +280,52 @@ test("the worker applies generic stop sequences and serves name-based boards", a
   const board = await client.liveboard({ station: "Origin", time: new Date(start * 1000) });
   assert.equal(board.entries[0].delay, 120);
 });
+
+test("buses are named by their line, trains by their number", async (t) => {
+  const busRoute = [{ iri: `${base}lines/e11`, shortName: "E11", longName: "Express", routeType: 3 }];
+  const busTrip = [{ iri: tripIri, routeIdx: 0, shortName: "26", headsign: "Destination" }];
+  const { planner } = await setup(t, { routeRows: busRoute, tripRows: busTrip });
+  const [leg] = (await planner.plan(query())).options[0].legs;
+  assert.equal(leg.vehicle.name, "E11");
+  assert.equal(leg.vehicle.id, tripIri);
+  const train = await setup(t, {
+    routeRows: [{ ...busRoute[0], routeType: 102 }], tripRows: busTrip,
+  });
+  assert.equal((await train.planner.plan(query())).options[0].legs[0].vehicle.name, "26");
+});
+
+test("without a sourceId, trips and stations of every loaded source can be looked up", async (t) => {
+  const train = await setup(t);
+  const busBase = "https://bus.example/";
+  const bus = await setup(t, {
+    stopRows: stopRows.map((stop) => ({ ...stop, iri: stop.iri.replace(base, busBase) })),
+    tripRows: [{ iri: `${busBase}runs/1`, routeIdx: 0, shortName: null, headsign: "Destination" }],
+  });
+  const directories = { a: train.directory, b: bus.directory };
+  const fetcher = async (url) => {
+    const [, dir, ...rest] = new URL(url).pathname.split("/");
+    if (rest.join("/") === "sources.json")
+      return new Response(JSON.stringify({ sources: [
+        { id: "train", manifest: "/a/manifest.jsonld" },
+        { id: "bus", manifest: "/b/manifest.jsonld" },
+      ] }));
+    try {
+      const response = new Response(await readFile(path.join(directories[dir], ...rest)));
+      Object.defineProperty(response, "url", { value: String(url) });
+      return response;
+    } catch { return new Response("missing", { status: 404 }); }
+  };
+  const planner = createPlanner({ dataUrl: "https://example.org/all/", fetch: fetcher });
+  await planner.init(undefined, { realtime: false });
+  const date = new Date(start * 1000);
+  const vehicle = await planner.vehicle({ id: `${busBase}runs/1`, date });
+  assert.equal(vehicle.vehicle.id, `${busBase}runs/1`);
+  assert.equal(vehicle.stops[0].station.id, `${busBase}places/HKI`);
+  assert.equal((await planner.vehicle({ id: tripIri, date })).vehicle.id, tripIri);
+  const board = await planner.liveboard({ station: `${busBase}places/HKI`, time: date });
+  assert.equal(board.entries[0].vehicle.id, `${busBase}runs/1`);
+  await assert.rejects(planner.vehicle({ id: "nowhere", date }), { status: 404 });
+  await assert.rejects(
+    planner.vehicle({ id: `${busBase}runs/1`, date, sourceId: "train" }), { status: 404 },
+  );
+});

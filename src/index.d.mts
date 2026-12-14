@@ -199,7 +199,11 @@ export type Instant = Date | number;
 export interface IrailQuery {
   /** Default `en`. */
   language?: Language;
-  /** Which loaded source to ask, when several are loaded. Default: the first. */
+  /**
+   * Which loaded source to ask, when several are loaded. Default: the first;
+   * `liveboard` and `vehicle` then try the other sources, in order, for a
+   * station or trip the first one does not know.
+   */
   sourceId?: string;
 }
 
@@ -232,7 +236,10 @@ export interface Vehicle {
   /** `IC`, `S51`, `BUS`, … */
   type: string;
   number: string;
-  /** `IC 508` */
+  /**
+   * `IC 508`. Trains are named by their trip short name (number); buses,
+   * trams and metros by their line (route short name).
+   */
   name: string;
 }
 /**

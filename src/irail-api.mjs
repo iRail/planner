@@ -43,6 +43,7 @@ function tripTables(source) {
       headsign: Array.from(trips.getChild("headsign")),
       routeShort: Array.from(routes.getChild("shortName")),
       routeLong: Array.from(routes.getChild("longName")),
+      routeType: Array.from(routes.getChild("routeType")),
       iris: Array.from(trips.getChild("iri")),
       belgian: source.stops.iri.every((iri) => belgianStationKey(iri) !== null),
       byVehicle: undefined,
@@ -52,6 +53,10 @@ function tripTables(source) {
   return tables;
 }
 
+/** GTFS rail (2) and the extended railway types (100–199). */
+const isRail = (routeType) =>
+  routeType === 2 || (routeType >= 100 && routeType < 200);
+
 /** Publisher trip identity and label, with the legacy iRail vehicle aliases. */
 export function vehicleOf(source, tripIdx) {
   const tables = tripTables(source);
@@ -59,7 +64,11 @@ export function vehicleOf(source, tripIdx) {
   const type = tables.routeShort[route] || tables.routeLong[route] || "";
   const number = tables.shortName[tripIdx] || "";
   if (!tables.belgian) {
-    const name = number || type || tables.iris[tripIdx];
+    // Trains are known by their number (IC 8, Eurostar 9002); buses, trams and
+    // metros by their line, whatever service number the trip carries.
+    const name = (isRail(tables.routeType[route])
+      ? number || type
+      : type || number) || tables.iris[tripIdx];
     const parts = /^([^\d]*?)\s*(\d+)$/u.exec(name);
     return {
       id: tables.iris[tripIdx],
@@ -611,13 +620,35 @@ export const unsupportedCalls = {
   ),
 };
 
+/**
+ * Without a `sourceId`, a station or trip that the first source does not know
+ * is looked up in the others, in order: an IRI from a journey leg or a
+ * liveboard then works whichever network it belongs to. The first source's
+ * answer, and its error when no source knows the id, stay as they were.
+ */
+async function inAnySource(call, core, sources, payload, now) {
+  if (payload?.sourceId || sources.length < 2)
+    return call(core, sources, payload, now);
+  let firstError;
+  for (const source of sources) {
+    try {
+      return await call(core, sources, { ...payload, sourceId: source.id }, now);
+    } catch (error) {
+      if (!(error instanceof IrailApiError) || error.status !== 404) throw error;
+      firstError ??= error;
+    }
+  }
+  throw firstError;
+}
+
 /** Handlers for the planner service: `(sources, payload, now, plan) => result`. */
 export function createIrailApi(core) {
   return {
     stations: (sources, payload) => stations(core, sources, payload),
     liveboard: (sources, payload, now) =>
-      liveboard(core, sources, payload, now),
-    vehicle: (sources, payload, now) => vehicle(core, sources, payload, now),
+      inAnySource(liveboard, core, sources, payload, now),
+    vehicle: (sources, payload, now) =>
+      inAnySource(vehicle, core, sources, payload, now),
     connections: (sources, payload, now, plan) =>
       connections(core, sources, payload, now, plan),
   };

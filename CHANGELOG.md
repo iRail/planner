@@ -10,6 +10,12 @@ need stability.
   none. A feed that cannot be read no longer fails the poll for every source:
   its status carries `error` and keeps its last data; the poll rejects only
   when all feeds fail.
+- `liveboard` and `vehicle` without a `sourceId` look up a station or trip
+  the first source does not know in the other loaded sources, so the
+  playground's trip and station panels work for every network.
+- Vehicles of non-rail routes are named by their line (route short name)
+  instead of the trip short name, which De Lijn and TEC use for internal
+  service numbers. Trains keep their number (IC 8, Eurostar 9002).
 - GTFS Realtime feed entries accept `tripIdTemplate` and `stopIdTemplate` for
   feeds that write prefixed ids (`gt:delijn:{trip_id}`).
 - Playground: presets for NMBS + MIVB/STIB + De Lijn + TEC and NMBS + Eurostar from the
