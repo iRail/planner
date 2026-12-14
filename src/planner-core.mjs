@@ -521,33 +521,6 @@ export function createPlanner(
     const forwardMs = performance.now() - forwardStart;
     onProgress?.({ phase: "scanning" });
     const backwardStart = performance.now();
-    const scan = createRegionScan(
-      network.regionIndex,
-      departureAfter,
-      to,
-      true,
-      load,
-      (progress) => onProgress?.({ phase: "scanning", ...progress }),
-      earliestRegions,
-    );
-    const walkedLatest = new Float64Array(network.stopCount).fill(-Infinity);
-    function reach(stop, latest, canWalk) {
-      scan.activate(stop, latest);
-      // A root's earlier profiles cannot extend any walking activation.
-      // Track boardable bounds separately from through-ride bounds.
-      if (!canWalk || latest <= walkedLatest[stop]) return;
-      walkedLatest[stop] = latest;
-      const neighbors = network.neighbors(stop);
-      for (let i = 0; i < neighbors.stops.length; i += 1)
-        scan.activate(
-          neighbors.stops[i],
-          latest - neighbors.meters[i] / WALK_SPEED,
-        );
-    }
-    // Walking egress is one leg. Subsequent walking expansions start only
-    // at boardable ride profiles, so walks cannot chain across regions.
-    for (const [stop, meters] of endpoints.egress)
-      scan.activate(stop, to - meters / WALK_SPEED);
     const seenEdges = new Set();
     let edges = [];
     let lastFlush = performance.now();
@@ -573,26 +546,82 @@ export function createPlanner(
       if (edges.length >= 256 || performance.now() - lastFlush >= 40)
         flushEdges();
     }
-    const search = createProfileSearch(
-      network,
-      fromStop,
-      toStop,
-      departureAfter,
-      to,
-      reach,
-      { ...endpoints, onConnection },
-    );
-    const backward = await scan.scan(search.visit, {
-      accept: (batch, row, dep) =>
-        (earliestStops === undefined ||
-          dep >=
-            earliestStops[
-              network.root[batch.source.stopOffset + batch.dS[row]]
-            ]) &&
-        timeAt(batch, "arr", row) <=
-          scan.bounds[network.root[batch.source.stopOffset + batch.aS[row]]],
-    });
-    const result = search.finish(backward.scanned, { latest: arriveBy });
+    // One backward profile scan of journeys arriving by `windowEnd`.
+    async function profilePass(windowEnd) {
+      const scan = createRegionScan(
+        network.regionIndex,
+        departureAfter,
+        windowEnd,
+        true,
+        load,
+        (progress) => onProgress?.({ phase: "scanning", ...progress }),
+        earliestRegions,
+      );
+      const walkedLatest = new Float64Array(network.stopCount).fill(-Infinity);
+      function reach(stop, latest, canWalk) {
+        scan.activate(stop, latest);
+        // A root's earlier profiles cannot extend any walking activation.
+        // Track boardable bounds separately from through-ride bounds.
+        if (!canWalk || latest <= walkedLatest[stop]) return;
+        walkedLatest[stop] = latest;
+        const neighbors = network.neighbors(stop);
+        for (let i = 0; i < neighbors.stops.length; i += 1)
+          scan.activate(
+            neighbors.stops[i],
+            latest - neighbors.meters[i] / WALK_SPEED,
+          );
+      }
+      // Walking egress is one leg. Subsequent walking expansions start only
+      // at boardable ride profiles, so walks cannot chain across regions.
+      for (const [stop, meters] of endpoints.egress)
+        scan.activate(stop, windowEnd - meters / WALK_SPEED);
+      const search = createProfileSearch(
+        network,
+        fromStop,
+        toStop,
+        departureAfter,
+        windowEnd,
+        reach,
+        { ...endpoints, onConnection },
+      );
+      const backward = await scan.scan(search.visit, {
+        accept: (batch, row, dep) =>
+          (earliestStops === undefined ||
+            dep >=
+              earliestStops[
+                network.root[batch.source.stopOffset + batch.dS[row]]
+              ]) &&
+          timeAt(batch, "arr", row) <=
+            scan.bounds[network.root[batch.source.stopOffset + batch.aS[row]]],
+      });
+      return {
+        result: search.finish(backward.scanned, { latest: arriveBy }),
+        backward,
+      };
+    }
+    let probe;
+    if (windowMode === "adaptive") {
+      // The window is twice the earliest journey's travel time, not twice the
+      // time since `departureAfter`: a long wait for the first bus must not
+      // stretch it to hours in which half the country can reach the
+      // destination. A first pass up to the earliest arrival finds when that
+      // journey leaves at the latest. It only reads rows the forward pass
+      // certified, so it stays within the pages already loaded.
+      probe = await profilePass(earliestArrival);
+      const latestDeparture = Math.max(
+        -Infinity,
+        ...probe.result.options
+          .filter((option) => option.arrival <= earliestArrival)
+          .map((option) => option.departure),
+      );
+      if (Number.isFinite(latestDeparture))
+        to = Math.min(
+          to,
+          latestDeparture +
+            Math.max(1, 2 * (earliestArrival - latestDeparture)),
+        );
+    }
+    const { result, backward } = await profilePass(to);
     flushEdges();
     result.scanned += forward.scanned;
     result.window = {
@@ -603,6 +632,7 @@ export function createPlanner(
     };
     result.diagnostics.forward = forward;
     result.diagnostics.backward = backward;
+    if (probe) result.diagnostics.probe = probe.backward;
     result.diagnostics.forwardMs = forwardMs;
     result.diagnostics.backwardMs = performance.now() - backwardStart;
     result.diagnostics.cacheBytes = cache.bytes;

@@ -381,8 +381,9 @@ client.close();</code></pre>
         </p>
         <p>
           <code>windowMode: 'adaptive'</code> is the default: find the earliest
-          arrival in 24 hours, then search a window twice that elapsed time,
-          capped at 24 hours. Use <code>'full'</code> to search the whole day.
+          arrival in 24 hours, then search until twice that journey's travel
+          time after its latest departure (a long wait for the first bus does
+          not widen the window), capped at 24 hours. Use <code>'full'</code> to search the whole day.
           A search returns up to six nondominated alternatives; later or slower
           departures outside the adaptive window may be excluded. Pass
           <code>minOptions</code> to keep searching later departures until that

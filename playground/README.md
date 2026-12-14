@@ -48,7 +48,8 @@ The **Timetable** dropdown offers the NMBS default and two feed indexes in `publ
 from the [Belgian multimodal CDN](https://irail.github.io/be-multi-modal-cdn/sources.json) and
 [traindown-pebble](https://irail.github.io/traindown-pebble/sources.json):
 
-- `?data=./networks/nmbs-stib-delijn-tec/`: NMBS + MIVB/STIB + De Lijn + TEC;
+- `?data=./networks/nmbs-stib-delijn-tec/`: NMBS + MIVB/STIB + De Lijn + TEC, with Deinze
+  Filliersdreef → Gent Korenmarkt perron 2 (bus, train, tram) preselected;
 - `?data=./networks/nmbs-ns-eurostar-sncf/`: NMBS + NS (and Dutch regional rail) + Eurostar + SNCF,
   with Paris-Nord → Amsterdam-Centraal preselected.
 

@@ -1076,6 +1076,12 @@ function defaultDeparture(sources) {
 // loaded, else Gent → Liège. Otherwise leave them empty.
 const DEFAULT_PAIRS = [
   { sourceId: "eurostar", from: /^paris-nord$/i, to: /^amsterdam-centraal$/i },
+  // Bus, train and bus again: a local trip that should not touch Brussels or Liège.
+  {
+    sourceId: "delijn",
+    from: /^deinze filliersdreef$/i,
+    to: /^gent korenmarkt perron 2$/i,
+  },
   {
     from: /^(gent-sint-pieters|gand-saint-pierre|ghent-sint-pieters)$/i,
     to: /^li[eè]ge-guillemins$/i,

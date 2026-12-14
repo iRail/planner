@@ -479,8 +479,10 @@ not streams or separately named gzip archives. Browser publishers must enable CO
 A profile connection scan optimizes later departure, earlier arrival and fewer
 vehicle changes. Up to six nondominated alternatives are returned; `totalOptions`
 reports the full count. The default `adaptive` window first finds the earliest
-arrival within 24 elapsed hours, then scans twice that elapsed time, capped at
-24 hours. It is a heuristic and may exclude later or slower journeys. Set
+arrival within 24 elapsed hours, then scans until twice the earliest journey's
+travel time after its latest departure (not twice the time since
+`departureAfter`, so a long wait for the first bus does not widen the window
+and pull in far-away regions), capped at 24 hours. It is a heuristic and may exclude later or slower journeys. Set
 `windowMode: 'full'` for the complete 24-hour window. UTC timestamps avoid DST
 arithmetic errors; `serviceDate` keeps each vehicle run separate.
 

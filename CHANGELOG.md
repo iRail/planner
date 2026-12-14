@@ -6,6 +6,17 @@ need stability.
 
 ## Unreleased
 
+- The adaptive window is now twice the earliest journey's travel time,
+  counted from its latest departure, instead of twice the time since
+  `departureAfter`. A long wait for the first departure no longer stretches
+  the window over hours in which distant regions can reach the destination:
+  Deinze Filliersdreef → Gent Korenmarkt at 10:00 (first bus 12:22) now reads
+  10 pages from De Lijn and NMBS instead of 32 that included STIB and TEC, in
+  about a sixth of the time. Without a wait the window is unchanged. An extra
+  backward pass up to the earliest arrival finds that departure; its scan
+  count is in `diagnostics.probe`.
+- Playground: Deinze Filliersdreef → Gent Korenmarkt perron 2 is the default
+  route for the NMBS + STIB + De Lijn + TEC preset.
 - A stop published at exactly (0, 0) is treated as having no coordinates,
   like a null one: it is left off maps and out of walking links, and a
   platform takes its station's position. The Dutch rail feed has 136 such stops.

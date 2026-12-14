@@ -349,14 +349,15 @@ test("regions activate at reachable times, skip disconnected pages, and reuse pa
     { dep: 10, arr: 20, dS: 0, aS: 1, trip: 1 },
     { dep: 12, arr: 15, dS: 2, aS: 2, trip: 2 }, // disconnected region
     { dep: 30, arr: 40, dS: 1, aS: 3, trip: 3 },
-    { dep: 60, arr: 80, dS: 0, aS: 3, trip: 4 }, // arrival exactly at doubled deadline
-    { dep: 70, arr: 81, dS: 0, aS: 3, trip: 5 },
+    // The earliest journey leaves at 10 and takes 30: the deadline is 70.
+    { dep: 60, arr: 70, dS: 0, aS: 3, trip: 4 }, // arrival exactly at the deadline
+    { dep: 65, arr: 71, dS: 0, aS: 3, trip: 5 },
   ]);
   const result = await f.planner.planJourneys(f.query);
   assert.equal(result.window.earliestArrival, 40);
-  assert.equal(result.window.to, 80);
-  assert.ok(result.options.some((o) => o.arrival === 80));
-  assert.ok(result.options.every((o) => o.arrival <= 80));
+  assert.equal(result.window.to, 70);
+  assert.ok(result.options.some((o) => o.arrival === 70));
+  assert.ok(result.options.every((o) => o.arrival <= 70));
   assert.ok(!f.fetched.includes("1/0.arrow"));
   assert.ok(!f.fetched.includes("2/2.arrow"));
   assert.equal(new Set(f.fetched).size, f.fetched.length);
@@ -431,16 +432,32 @@ test("region bounds can improve after a slower incoming ride initially activates
   assert.ok(!f.fetched.includes("1/3.arrow"));
 });
 
+test("a long wait for the first departure does not stretch the window over unrelated regions", async () => {
+  const f = regionalFixture([
+    { dep: 3000, arr: 3100, dS: 0, aS: 3, trip: 0 }, // the first journey, after a long wait
+    { dep: 3150, arr: 3200, dS: 0, aS: 3, trip: 1 }, // a later one, within the window
+    { dep: 3300, arr: 3400, dS: 2, aS: 3, trip: 2 }, // an unreachable region near the old deadline
+  ]);
+  const result = await f.planner.planJourneys(f.query);
+  assert.equal(result.window.earliestArrival, 3100);
+  // Twice the 100 s journey from its departure, not twice the 3100 s wait.
+  assert.equal(result.window.to, 3200);
+  assert.deepEqual(result.options.map((o) => o.arrival), [3100, 3200]);
+  assert.ok(!f.fetched.includes("2/2.arrow"));
+  const full = await f.planner.planJourneys({ ...f.query, windowMode: "full" });
+  assert.ok(full.window.to > 3400, "the full window still covers it");
+});
+
 test("unreached forward regions remain available for later alternatives", async () => {
   const f = regionalFixture([
     { dep: 10, arr: 20, dS: 0, aS: 3, trip: 0 },
-    { dep: 25, arr: 30, dS: 0, aS: 1, trip: 1 },
-    { dep: 30, arr: 35, dS: 1, aS: 2, trip: 2 },
-    { dep: 35, arr: 40, dS: 2, aS: 3, trip: 3 },
+    { dep: 21, arr: 23, dS: 0, aS: 1, trip: 1 },
+    { dep: 23, arr: 25, dS: 1, aS: 2, trip: 2 },
+    { dep: 25, arr: 30, dS: 2, aS: 3, trip: 3 },
   ]);
   const result = await f.planner.planJourneys(f.query);
-  assert.equal(result.window.to, 40);
-  assert.ok(result.options.some((o) => o.arrival === 40));
+  assert.equal(result.window.to, 30);
+  assert.ok(result.options.some((o) => o.arrival === 30));
   assert.equal(result.totalOptions, 2);
 });
 
@@ -467,7 +484,7 @@ test("fractional walking deadlines and the 24-hour cap match full-network profil
       ],
       250,
     ],
-    [[{ dep: 50000, arr: 50001, dS: 0, aS: 3, trip: 0 }], 0],
+    [[{ dep: 0, arr: 50001, dS: 0, aS: 3, trip: 0 }], 0],
   ]) {
     const f = regionalFixture(rows, 0.002, walk);
     const result = await f.planner.planJourneys(f.query);
