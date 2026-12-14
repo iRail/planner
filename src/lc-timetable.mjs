@@ -76,6 +76,11 @@ export async function loadLCTimetable(manifest, url, loadTable) {
     ),
     transferRules: Array.from({ length: tables.stops.numRows }, () => []),
   };
+  // Some converters write (0, 0) for a stop without coordinates. No transit
+  // stop lies there, so it is missing too: the stop is not placed on a map or
+  // used for walking, and a platform takes its station's position instead.
+  for (let i = 0; i < stops.lat.length; i += 1)
+    if (stops.lat[i] === 0 && stops.lon[i] === 0) stops.lat[i] = stops.lon[i] = NaN;
   for (let i = 0; i < stops.id.length; i += 1) {
     const seen = new Set([i]);
     let parent = stops.parentIdx[i];

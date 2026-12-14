@@ -6,6 +6,9 @@ need stability.
 
 ## Unreleased
 
+- A stop published at exactly (0, 0) is treated as having no coordinates,
+  like a null one: it is left off maps and out of walking links, and a
+  platform takes its station's position. The Dutch rail feed has 136 such stops.
 - A `sources.json` entry may name `realtime` feeds for a manifest that has
   none. A feed that cannot be read no longer fails the poll for every source:
   its status carries `error` and keeps its last data; the poll rejects only

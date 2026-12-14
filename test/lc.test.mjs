@@ -708,3 +708,35 @@ test("requests require initialization and a failed query does not poison the que
   );
   assert.equal((await f.planner.plan(query)).found, true);
 });
+
+test("stops at (0, 0) have no coordinates: off the map, platforms at their station", async (t) => {
+  const stopRows = [
+    ["Origin", 51, 4, -1],
+    ["Interchange", 0, 0, -1],
+    ["Destination platform", 0, 0, 3],
+    ["Destination", 51.2, 4, -1],
+  ].map(([name, lat, lon, parentIdx], i) => ({
+    name, lat, lon, parentIdx, minTransferTime: 0,
+    iri: iri("stops", i), regionIri: iri("regions", i),
+  }));
+  const { planner } = await setup(t, { stopRows });
+  const [source] = await planner.init();
+  assert.ok(Number.isNaN(source.stops.lat[1]) && Number.isNaN(source.stops.lon[1]));
+  assert.ok(Number.isNaN(source.stops.lat[2]) && Number.isNaN(source.stops.lon[2]));
+
+  const edges = [];
+  const result = await planner.plan({ ...query, maxWalkMeters: 1000 }, (progress) => {
+    if (progress.edges) edges.push(...progress.edges);
+  });
+  assert.equal(result.found, true);
+  const ends = edges.flatMap((edge) => [edge.from, edge.to]);
+  assert.ok(ends.length > 0);
+  assert.ok(ends.every(([lon, lat]) => lon !== 0 || lat !== 0), "nothing drawn at (0, 0)");
+  assert.ok(ends.some(([lon, lat]) => lon === 4 && lat === 51.2), "the platform is drawn at its station");
+
+  const iso = await planner.isochrone({
+    origin: { lat: 51, lon: 4 }, departureAfter: start, maxWalkMeters: 0, maxDurationSeconds: 300,
+  });
+  assert.ok(iso.points.every((point) => point.lat !== 0 || point.lon !== 0));
+  assert.ok(!iso.points.some((point) => point.name === "Interchange"));
+});

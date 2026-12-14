@@ -226,13 +226,15 @@ function endpointCoordinates(value) {
   if (!value) return null;
   if (value.lat !== undefined) return [value.lon, value.lat];
   const source = findSource(value.sourceId);
-  const { stopIdx } = value;
-  if (
-    !Number.isFinite(source.stops.lat[stopIdx]) ||
-    !Number.isFinite(source.stops.lon[stopIdx])
-  )
-    return null;
-  return [source.stops.lon[stopIdx], source.stops.lat[stopIdx]];
+  const { lat, lon, parentIdx } = source.stops;
+  // A platform without coordinates is drawn at its station; a stop with
+  // none at all is left off the map.
+  for (let stopIdx = value.stopIdx, hops = 0; stopIdx >= 0 && hops < 16; hops += 1) {
+    if (Number.isFinite(lat[stopIdx]) && Number.isFinite(lon[stopIdx]))
+      return [lon[stopIdx], lat[stopIdx]];
+    stopIdx = parentIdx[stopIdx];
+  }
+  return null;
 }
 
 function escapeHtml(value) {
