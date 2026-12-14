@@ -1,6 +1,6 @@
 import { dataUrl } from "./config.mjs";
 import { resolveDataUrl } from "../src/planner-config.mjs";
-import { needsRealtime, summarizeFeeds } from "./realtime.mjs";
+import { awaitingFeed, needsRealtime, summarizeFeeds } from "./realtime.mjs";
 import { normalizeLanguage, stationKey } from "../src/irail-stations.mjs";
 import {
   createTrainViews,
@@ -15,6 +15,8 @@ import {
   WALK_SPEED,
 } from "../src/browser.mjs";
 let planner;
+// Default walking radius when several networks are loaded (6 min at 5 km/h).
+const MULTI_NETWORK_WALK_METERS = 500;
 const trains = createTrainViews({
   request: (type, payload) => planner.request(type, payload),
 });
@@ -974,7 +976,7 @@ async function runIsochrone(lat, lon, previousQuery) {
       return;
     }
     const elapsed = Math.round(performance.now() - startedAt);
-    const scheduledNote = result.realtime?.some((s) => s.supported && !s.loaded)
+    const scheduledNote = result.realtime?.some(awaitingFeed)
       ? " Scheduled times; real-time updates pending." : "";
     setIsoStatus(
       `${result.noAccess ? "Walking area only; no stop is within walking range. " : ""}Reached ${result.points.length.toLocaleString()} stop(s) within ${Math.round(maxDurationSeconds / 60)} min, scanning ${result.scanned.toLocaleString()} connections across ${result.pages} pages in ${elapsed} ms.${scheduledNote}`,
@@ -1031,23 +1033,22 @@ function defaultDeparture(sources) {
   return new Date(now);
 }
 
-// Pre-select a familiar Gent → Liège pair when a source names those stations
-// (in Dutch, French or English); otherwise leave the endpoints empty.
+// Pre-select a familiar pair when the sources name those stations (in Dutch,
+// French or English): Gent → London St Pancras with Eurostar, else Gent →
+// Liège. The two may come from different sources. Otherwise leave them empty.
 function defaultEndpoints(sources) {
-  const names = [
-    /^(gent-sint-pieters|gand-saint-pierre|ghent-sint-pieters)$/i,
-    /^li[eè]ge-guillemins$/i,
-  ];
-  for (const source of sources) {
-    const found = names.map((pattern) =>
-      source.stopFamily.searchable.find((idx) =>
+  const find = (pattern) => {
+    for (const source of sources) {
+      const stopIdx = source.stopFamily.searchable.find((idx) =>
         pattern.test(source.stops.name[idx] || ""),
-      ),
-    );
-    if (found.every((idx) => idx !== undefined))
-      return found.map((stopIdx) => ({ sourceId: source.id, stopIdx }));
-  }
-  return null;
+      );
+      if (stopIdx !== undefined) return { sourceId: source.id, stopIdx };
+    }
+  };
+  const origin = find(/^(gent-sint-pieters|gand-saint-pierre|ghent-sint-pieters)$/i);
+  const destination =
+    find(/^st-pancras-international$/i) ?? find(/^li[eè]ge-guillemins$/i);
+  return origin && destination ? [origin, destination] : null;
 }
 
 async function init() {
@@ -1077,6 +1078,10 @@ async function init() {
 
     renderSourceCheckboxes();
     renderSourceCheckboxes("iso-source-list");
+    // Networks only meet at stops a short walk apart.
+    el("journey-max-walk-input").value = String(
+      state.sources.length > 1 ? MULTI_NETWORK_WALK_METERS : 0,
+    );
 
     const origin = (originPicker = setupAutocomplete(
       "origin-input",
@@ -1202,8 +1207,13 @@ el("journey-form").addEventListener("submit", async (event) => {
     setStatus(`Pick a valid ${arriveBy ? "arrival" : "departure"} date/time.`, true);
     return;
   }
-  // Walking between stations is not part of iRail, so journeys are by train only.
-  const maxWalkMeters = 0;
+  // One network plans by train only, like iRail; combined networks need
+  // straight-line walks between their stops (see init).
+  const maxWalkMeters = Number(el("journey-max-walk-input").value);
+  if (!Number.isFinite(maxWalkMeters) || maxWalkMeters < 0 || maxWalkMeters > 5000) {
+    setStatus("Walking distance must be between 0 and 5000 m.", true);
+    return;
+  }
 
   journeyRunning = true;
   const revision = ++journeyRevision;
@@ -1308,7 +1318,7 @@ const formatClock = (millis) => clockFormat.format(new Date(millis));
 function showLive(kind, flash = false) {
   const strip = el("live-status");
   strip.hidden = false;
-  const scheduled = state.resultRealtime?.some((s) => s.supported && !s.loaded)
+  const scheduled = state.resultRealtime?.some(awaitingFeed)
     ?? !state.feed?.loaded;
   strip.classList.toggle("is-live", kind === "live" && !scheduled && Boolean(state.feed?.loaded));
   strip.classList.toggle("is-stale", kind === "stale");

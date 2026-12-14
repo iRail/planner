@@ -1,6 +1,15 @@
+/**
+ * A feed that is advertised but not applied yet. One that could not be read
+ * (unreachable, or no CORS) is not waited for: its source stays scheduled.
+ */
+export const awaitingFeed = (status) =>
+  status.supported && !status.loaded && !status.error;
+
 /** One display status across the selected sources, without inventing timestamps. */
 export function summarizeFeeds(statuses) {
-  const live = statuses.filter((status) => status.supported);
+  const live = statuses.filter(
+    (status) => status.supported && (status.loaded || !status.error),
+  );
   if (!live.length) return { supported: false, loaded: false, changed: false };
   const loaded = live.filter((status) => status.loaded ?? Number.isFinite(status.timestamp));
   return {

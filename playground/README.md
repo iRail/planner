@@ -31,8 +31,25 @@ and cancellations); trains on the board unfold the same way. The iRail compariso
 (`irail.html`) has the same clickable trains and stations in both of its result lists.
 
 Places are chosen with the search boxes only (station names); the route map just shows the
-selected journey, and is hidden on screens narrower than 900 px. Both pages plan by train
-only (`maxWalkMeters: 0`), like the iRail API; the isochrone tab keeps its walking setting. Open panels and the board
+selected journey, and is hidden on screens narrower than 900 px. With one network, both pages
+plan by train only (`maxWalkMeters: 0`), like the iRail API; the isochrone tab keeps its walking
+setting (default 120 minutes of travel).
+
+## Network combinations
+
+Next to the NMBS default, the page links two feed indexes in `public/networks/`, built from the
+[Belgian multimodal CDN](https://irail.github.io/be-multi-modal-cdn/sources.json):
+
+- `?data=./networks/nmbs-stib-tec/`: NMBS + MIVB/STIB + TEC;
+- `?data=./networks/nmbs-eurostar/`: NMBS + Eurostar.
+
+With more than one network the route planner walks up to 500 m (straight line, 5 km/h) to, from
+and between stops; that is how a train connects to a metro, bus or Eurostar. The radius is under
+**Advanced**. Real-time data: NMBS and Eurostar come from their manifests. MIVB/STIB's
+trip updates from `https://data.gtfs.be/rt/stib/tripupdates.pb` (no key; its trip ids match the
+CDN's) are named in `sources.json`, but that server sends no CORS headers, so browsers cannot read
+it yet and MIVB/STIB stays scheduled (Node.js can). TEC's feed there uses prefixed ids
+(`gt:tec:…`, `gs:tec:…`) that do not match the CDN's trips, so it is left out. Open panels and the board
 are reloaded whenever the real-time feed changes.
 
 The build also generates a small, reproducible LC 2-alpha timetable with invented

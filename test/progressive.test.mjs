@@ -6,7 +6,7 @@ import { createPlanner } from "../src/index.mjs";
 import { timetable, start } from "./helpers/timetable.mjs";
 import { encodeFeed } from "./helpers/gtfs-rt.mjs";
 import { startWorker } from "./helpers/worker.mjs";
-import { needsRealtime, summarizeFeeds } from "../playground/realtime.mjs";
+import { awaitingFeed, needsRealtime, summarizeFeeds } from "../playground/realtime.mjs";
 
 const deferred = () => {
   let resolve;
@@ -93,6 +93,17 @@ test("the playground keeps scheduled results provisional until their own snapsho
   assert.equal(summarizeFeeds(scheduled).loaded, false);
   assert.equal(summarizeFeeds(current).loaded, true);
   assert.equal(summarizeFeeds([...current, { ...scheduled[0], sourceId: "b" }]).loaded, false);
+});
+
+test("the playground does not wait for a feed that could not be read", () => {
+  const current = { sourceId: "a", supported: true, loaded: true, timestamp: start, changed: false };
+  const failed = { sourceId: "b", supported: true, loaded: false, changed: false, error: "Failed to fetch" };
+  assert.equal(awaitingFeed(failed), false);
+  assert.equal(awaitingFeed({ ...failed, error: undefined }), true);
+  assert.equal(summarizeFeeds([current, failed]).loaded, true);
+  assert.equal(summarizeFeeds([failed]).supported, false);
+  // A feed that loaded before and fails now still counts: its data is in use.
+  assert.equal(summarizeFeeds([{ ...current, error: "Failed to fetch" }]).loaded, true);
 });
 
 test("schedule-first status and plans do not request the real-time feed", async (t) => {

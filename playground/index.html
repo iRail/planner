@@ -45,8 +45,10 @@
             />
           </div>
           <button type="submit">Load timetable</button>
-          <a href="./">Use iRail CDN</a>
-          <a href="?data=./data/">Use illustrative sample</a>
+          <a href="./">NMBS/SNCB (iRail CDN)</a>
+          <a href="?data=./networks/nmbs-stib-tec/">NMBS + MIVB/STIB + TEC</a>
+          <a href="?data=./networks/nmbs-eurostar/">NMBS + Eurostar</a>
+          <a href="?data=./data/">Illustrative sample</a>
         </form>
         <p class="data-note" id="data-note">
           By default the playground loads the
@@ -55,7 +57,13 @@
           >
           timetable: NMBS/SNCB open data converted to Linked Connections
           2.0-alpha, with the NMBS/SNCB GTFS Realtime feed for delays and
-          cancellations. The format is a draft. Enter your own LC alpha manifest URL to try
+          cancellations. The format is a draft. The two combinations add the
+          <a href="https://irail.github.io/be-multi-modal-cdn/sources.json"
+            >Belgian multimodal CDN</a
+          >
+          feeds of MIVB/STIB and TEC, or Eurostar (with its own GTFS Realtime
+          feed); journeys change between networks by walking up to 500&nbsp;m
+          in a straight line between stops. Enter your own LC alpha manifest URL to try
           another publisher, or load the sample, which uses invented services
           on 8 November 2026 and is not a real timetable.
         </p>
@@ -147,6 +155,19 @@
                     <option value="full">Full 24 hours</option>
                   </select>
                 </div>
+                <div class="field">
+                  <label for="journey-max-walk-input"
+                    >Walking to/between stops, straight line (meters)</label
+                  >
+                  <input
+                    type="number"
+                    id="journey-max-walk-input"
+                    min="0"
+                    max="5000"
+                    step="50"
+                    value="0"
+                  />
+                </div>
               </details>
 
               <button type="submit" class="primary" id="plan-button" disabled>
@@ -201,11 +222,11 @@
             <label for="iso-duration-input">Max travel time</label>
             <select id="iso-duration-input">
               <option value="900">15 min</option>
-              <option value="1800" selected>30 min</option>
+              <option value="1800">30 min</option>
               <option value="2700">45 min</option>
               <option value="3600">60 min</option>
               <option value="5400">90 min</option>
-              <option value="7200">120 min</option>
+              <option value="7200" selected>120 min</option>
             </select>
           </div>
 
@@ -447,6 +468,12 @@ const connections = await planner.connections({
     { "id": "nmbs", "name": "NMBS / SNCB", "manifest": "nmbs/manifest.jsonld" }
   ]
 }</code></pre>
+        <p>
+          An entry may add a <code>realtime</code> list, in the manifest's
+          <code>GtfsRealtimeFeed</code> shape, for a manifest that names no
+          real-time feed itself. A feed that cannot be read only affects its own
+          source.
+        </p>
         <p>
           The loader supports LC <code>schemaVersion: '2-alpha'</code>, Arrow
           IPC files, IRI identifiers, regional page lists, scheduled pagination

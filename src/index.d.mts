@@ -451,6 +451,12 @@ export interface RealtimeStatus {
   /** Matched trips that are late, and that are canceled. */
   delayed?: number;
   canceled?: number;
+  /**
+   * Why this source's feed could not be read on the last poll (for example
+   * unreachable, or no CORS for browsers). Its previous data, if any, stays in
+   * use. A poll fails as a whole only when every feed fails.
+   */
+  error?: string;
 }
 export interface RefreshRealtimeOptions {
   /**

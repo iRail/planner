@@ -45,6 +45,8 @@ export function createPlanner(
   // when each source's feed gets published, to time the next check.
   const feedCopies = new Map();
   const feedClocks = new Map();
+  // The last download error per source, cleared by its next good copy.
+  const feedErrors = new Map();
   let realtimeGeneration = 0;
   let previousNetwork;
   let previousSources;
@@ -83,6 +85,9 @@ export function createPlanner(
         name: source.name || source.id,
         color: source.color,
         manifestUrl: new URL(source.manifest, response.url || url).href,
+        // A feed index may name GTFS Realtime feeds for a manifest that
+        // advertises none itself (same shape as the manifest's `realtime`).
+        ...(source.realtime ? { realtime: source.realtime } : {}),
       }));
     }
     if (response.status !== 404)
@@ -98,7 +103,9 @@ export function createPlanner(
 
   async function loadSource(descriptor) {
     const response = await fetchResponse(descriptor.manifestUrl);
-    const manifest = await response.json();
+    let manifest = await response.json();
+    if (!manifest.realtime && descriptor.realtime)
+      manifest = { ...manifest, realtime: descriptor.realtime };
     const source = await loadLCTimetable(
       manifest,
       response.url || descriptor.manifestUrl,
@@ -171,11 +178,22 @@ export function createPlanner(
         entries.push({ source, decoded: [] });
         continue;
       }
-      const decoded = await Promise.all(
-        feeds.map((feed) => fetchFeed(source, feed)),
-      );
-      entries.push({ source, decoded });
+      // One unreachable feed (down, or no CORS for browsers) must not hold
+      // back the other sources' updates.
+      try {
+        const decoded = await Promise.all(
+          feeds.map((feed) => fetchFeed(source, feed)),
+        );
+        entries.push({ source, decoded });
+      } catch (error) {
+        entries.push({ source, decoded: [], error });
+      }
     }
+    // Only when every advertised feed failed is the poll itself a failure.
+    const failed = entries.filter((entry) => entry.error);
+    if (failed.length && failed.length === entries.filter(
+      (entry) => entry.error || entry.decoded.length).length)
+      throw failed[0].error;
     return { generation, entries };
   }
 
@@ -185,7 +203,20 @@ export function createPlanner(
     if (prepared.generation !== realtimeGeneration)
       throw new Error("Timetable changed while loading real-time data");
     const statuses = [];
-    for (const { source, decoded } of prepared.entries) {
+    for (const { source, decoded, error } of prepared.entries) {
+      if (error) {
+        // The previous overlay, if any, stays in use.
+        feedErrors.set(source.id, error.message || String(error));
+        statuses.push({
+          sourceId: source.id,
+          supported: true,
+          changed: false,
+          loaded: realtime.has(source.id),
+          error: feedErrors.get(source.id),
+        });
+        continue;
+      }
+      feedErrors.delete(source.id);
       if (!decoded.length) {
         statuses.push({ sourceId: source.id, supported: false, changed: false });
         continue;
@@ -250,6 +281,7 @@ export function createPlanner(
         supported,
         loaded: Boolean(overlay),
         changed: false,
+        ...(feedErrors.has(source.id) ? { error: feedErrors.get(source.id) } : {}),
         ...(overlay ? {
           timestamp: overlay.timestamp,
           ...overlay.stats,
@@ -297,6 +329,7 @@ export function createPlanner(
     overlaid.clear();
     feedCopies.clear();
     feedClocks.clear();
+    feedErrors.clear();
   }
 
   /** Whether any source's feed cancels a trip or skips a stop right now. */

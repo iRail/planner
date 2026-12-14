@@ -1,0 +1,14 @@
+{
+  "sources": [
+    {
+      "id": "nmbs",
+      "name": "NMBS/SNCB",
+      "manifest": "https://irail.github.io/iRail-cdn/manifest.jsonld"
+    },
+    {
+      "id": "eurostar",
+      "name": "Eurostar",
+      "manifest": "https://irail.github.io/be-multi-modal-cdn/eurostar/manifest.jsonld"
+    }
+  ]
+}

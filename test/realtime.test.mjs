@@ -629,6 +629,45 @@ test("a feed that fails at start-up does not stop the planner starting", async (
   await assert.rejects(planner.refreshRealtime(), /HTTP 404/u);
 });
 
+test("sources.json can name a source's feed; one unreadable feed does not hold back the others", async (t) => {
+  const { planner, directory, feedFile } = await setup(t, {
+    realtime: false,
+    feed: { trips: [lateTrip(300)] },
+  });
+  const feed = (name) => [{
+    "@id": `https://example.org/data/${name}`,
+    "@type": "GtfsRealtimeFeed",
+    tripTemplate: "https://example.org/trips/{trip_id}",
+  }];
+  await writeFile(path.join(directory, "sources.json"), JSON.stringify({
+    sources: [
+      { id: "a", manifest: "manifest.jsonld", realtime: feed("trip-updates.pb") },
+      { id: "b", manifest: "manifest.jsonld", realtime: feed("missing.pb") },
+    ],
+  }));
+  await planner.init();
+  const [a, b] = await planner.refreshRealtime();
+  assert.equal(a.supported, true);
+  assert.equal(a.timestamp, start + 60);
+  assert.equal(a.error, undefined);
+  assert.equal(b.supported, true);
+  assert.equal(b.loaded, false);
+  assert.match(b.error, /HTTP 404/u);
+  assert.match((await planner.getRealtimeStatus())[1].error, /HTTP 404/u);
+  const { options } = await planner.plan({
+    origin: { sourceId: "a", stopIdx: 0 },
+    destination: { sourceId: "a", stopIdx: 1 },
+    departureAfter: start,
+    windowMode: "full",
+  });
+  assert.equal(options[0].legs[0].boardDelay, 300);
+
+  // When every feed fails, the poll fails, and the last data stays in use.
+  await unlink(feedFile);
+  await assert.rejects(planner.refreshRealtime(), /HTTP 404/u);
+  assert.equal((await planner.getRealtimeStatus())[0].loaded, true);
+});
+
 test("realtime can be left off at init, and manifests without a feed say so", async (t) => {
   const { planner } = await setup(t, { feed: { trips: [lateTrip(300)] } });
   await planner.init("https://example.org/data/", { realtime: false });

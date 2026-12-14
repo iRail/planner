@@ -1,5 +1,5 @@
 import { resolveDataUrl } from "../src/planner-config.mjs";
-import { needsRealtime } from "./realtime.mjs";
+import { awaitingFeed, needsRealtime } from "./realtime.mjs";
 import { PlannerClient, createPlannerWorker } from "../src/browser.mjs";
 import { dataUrl } from "./config.mjs";
 import { createTrainViews } from "./trains.mjs";
@@ -804,7 +804,7 @@ async function refreshResults() {
 function liveSummary() {
   const feed = state.feed;
   if (!feed?.supported) return "";
-  if (state.lastRun?.planner.value?.realtime?.some((s) => s.supported && !s.loaded))
+  if (state.lastRun?.planner.value?.realtime?.some(awaitingFeed))
     return Number.isFinite(feed.timestamp)
       ? "Scheduled journey times · applying real-time updates"
       : "Scheduled timetable · real-time data has not loaded";

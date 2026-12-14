@@ -453,6 +453,12 @@ For multiple feeds, a directory may expose an application-level `sources.json`:
 }
 ```
 
+An entry may add a `realtime` list (the manifest's `GtfsRealtimeFeed` shape, with
+absolute `@id`s) for a manifest that names no real-time feed itself. Each source's
+feed is read on its own: when one cannot be downloaded (unreachable, or no CORS
+headers for browsers), its status carries `error`, its previous data stays in use,
+and the other sources are still updated.
+
 Manifest and table links resolve against HTTP response URLs, including redirects.
 The loader reads the published compact LC context's terms, validates Arrow schema
 version, required column types/nullability and release IDs, and follows publisher
